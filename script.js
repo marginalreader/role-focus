@@ -1195,14 +1195,15 @@ async function buildAndShowPanel(opts = {}) {
           let clickTimer = null
           taskText.addEventListener('click', e => {
             e.stopPropagation()
-            // Delay single-click so double-click can cancel it
             clickTimer = setTimeout(() => {
+              clickTimer = null
               sendToPlugin('handleOpenNote', { noteRef, lineIndex })
-            }, 220)
+            }, 250)
           })
           taskText.addEventListener('dblclick', e => {
             e.stopPropagation()
             clearTimeout(clickTimer)
+            clickTimer = null
             startInlineEdit(row, taskText, noteRef, lineIndex)
           })
         }
@@ -1321,11 +1322,15 @@ async function buildAndShowPanel(opts = {}) {
       let clickTimer = null
       el.addEventListener('click', e => {
         e.stopPropagation()
-        clickTimer = setTimeout(() => sendToPlugin('handleOpenNote', { noteRef, lineIndex }), 220)
+        clickTimer = setTimeout(() => {
+          clickTimer = null
+          sendToPlugin('handleOpenNote', { noteRef, lineIndex })
+        }, 250)
       })
       el.addEventListener('dblclick', e => {
         e.stopPropagation()
         clearTimeout(clickTimer)
+        clickTimer = null
         startInlineEdit(row, el, noteRef, lineIndex)
       })
       return el

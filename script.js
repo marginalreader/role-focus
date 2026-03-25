@@ -215,9 +215,14 @@ async function buildAndShowPanel(opts = {}) {
   const roleTasks = currentRole ? getTasksForRole(currentRole, noteCache) : []
   console.log('Step 4: role tasks fetched, count=' + roleTasks.length)
 
-  // Seed role counts with just the current role; others update as roles are visited
+  // Scan ALL roles for counts now — fast because noteCache is already filtered to Roles folder
   const roleCounts = {}
-  if (currentRole) roleCounts[currentRole] = roleTasks.length
+  roles.forEach(role => {
+    roleCounts[role.folderName] = role.folderName === currentRole
+      ? roleTasks.length
+      : getTasksForRole(role.folderName, noteCache).length
+  })
+  console.log('Step 4b: roleCounts=' + JSON.stringify(roleCounts))
 
   console.log('Step 5: building initialData')
   const initialData = {
@@ -1052,7 +1057,9 @@ async function buildAndShowPanel(opts = {}) {
 
     function filteredAndSortedTasks(tasks) {
       console.log('sort mode: ' + state.sortMode + ' tasks: ' + tasks.length)
-      tasks.forEach(t => console.log('  task date: ' + extractScheduledDate(t.taskContent) + ' content: ' + (t.taskContent || '').slice(0, 40)))
+      if (state.sortMode !== 'none') {
+        tasks.forEach(t => console.log('  task date: ' + extractScheduledDate(t.taskContent) + ' rawContent: "' + (t.taskContent || '') + '"'))
+      }
       let result = tasks
       if (state.filterText) {
         const q = state.filterText.toLowerCase()
@@ -1117,7 +1124,9 @@ async function buildAndShowPanel(opts = {}) {
       const sortBtn = document.getElementById('sort-btn')
       if (sortBtn) {
         sortBtn.addEventListener('click', () => {
+          const prev = state.sortMode
           state.sortMode = state.sortMode === 'none' ? 'asc' : state.sortMode === 'asc' ? 'desc' : 'none'
+          console.log('sort toggled: ' + prev + ' → ' + state.sortMode)
           render()
         })
       }
@@ -1240,15 +1249,20 @@ async function buildAndShowPanel(opts = {}) {
         if (clearBtn) {
           clearBtn.addEventListener('click', e => {
             e.stopPropagation()
-            const taskText = row.querySelector('.task-text')
-            const currentContent = taskText ? taskText.textContent : ''
-            console.log('clear clicked: content="' + currentContent + '" clearRoles=' + state.clearRoles + ' clearTags=' + state.clearTags + ' clearDates=' + state.clearDates)
-            const cleaned = clearTaskData(currentContent, state.clearRoles, state.clearTags, state.clearDates)
-            console.log('clear result: cleaned="' + cleaned + '" changed=' + (cleaned !== currentContent))
-            if (cleaned !== currentContent) {
-              if (taskText) taskText.textContent = cleaned
+            // Read raw content from state (NOT from DOM — DOM has >dates stripped by displayContent)
+            const taskList = state.activeTab === 'role-focus' ? state.roleTasks : state.inboxTasks
+            const taskData = taskList.find(t => t.lineIndex === lineIndex && t.note && t.note.filename === noteRef.filename)
+            const rawContent = taskData ? taskData.taskContent : ''
+            console.log('clear clicked: rawContent="' + rawContent + '" clearRoles=' + state.clearRoles + ' clearTags=' + state.clearTags + ' clearDates=' + state.clearDates)
+            const cleaned = clearTaskData(rawContent, state.clearRoles, state.clearTags, state.clearDates)
+            console.log('clear result: cleaned="' + cleaned + '" changed=' + (cleaned !== rawContent))
+            if (cleaned !== rawContent) {
+              const taskText = row.querySelector('.task-text')
+              if (taskText) taskText.textContent = displayContent(cleaned)
               syncTaskContent(noteRef, lineIndex, cleaned)
               sendToPlugin('handleClearTask', { noteRef, lineIndex, newContent: cleaned })
+            } else {
+              console.log('clear: nothing to clear (no matching tokens found in raw content)')
             }
           })
         }
@@ -1538,7 +1552,11 @@ async function pushToPanel(type, data) {
 async function handleRefreshRole(paramsStr) {
   const { roleName } = JSON.parse(paramsStr)
   console.log('handleRefreshRole: fetching tasks for ' + roleName)
-  const noteCache = { projectNotes: DataStore.projectNotes || [], calendarNotes: DataStore.calendarNotes || [] }
+  const rolesParentFolder = getRolesParentFolder()
+  const noteCache = {
+    projectNotes:  (DataStore.projectNotes  || []).filter(n => n.filename.startsWith(rolesParentFolder + '/')),
+    calendarNotes: DataStore.calendarNotes || [],
+  }
   const tasks = getTasksForRole(roleName, noteCache)
   console.log('handleRefreshRole: fetched ' + tasks.length + ' tasks')
   await pushToPanel('roleData', { roleName, tasks })
@@ -1546,10 +1564,18 @@ async function handleRefreshRole(paramsStr) {
 
 async function handleRefreshInbox(paramsStr) {
   const { lookback } = JSON.parse(paramsStr)
-  const noteCache = { projectNotes: DataStore.projectNotes || [], calendarNotes: DataStore.calendarNotes || [] }
-  const tasks = getUnassignedTasks(Number(lookback), noteCache)
-  console.log('handleRefreshInbox: fetched ' + tasks.length + ' tasks')
-  await pushToPanel('inboxData', { tasks, lookback: Number(lookback) })
+  const lb = Number(lookback)
+  const lookbackCutoff = new Date()
+  lookbackCutoff.setDate(lookbackCutoff.getDate() - (lb > 0 ? lb : 36500))
+  const noteCache = {
+    projectNotes:  [],
+    calendarNotes: lb > 0
+      ? (DataStore.calendarNotes || []).filter(n => n.date && n.date >= lookbackCutoff)
+      : (DataStore.calendarNotes || []),
+  }
+  const tasks = getUnassignedTasks(lb, noteCache)
+  console.log('handleRefreshInbox: fetched ' + tasks.length + ' tasks from ' + noteCache.calendarNotes.length + ' calendar notes')
+  await pushToPanel('inboxData', { tasks, lookback: lb })
 }
 
 // --------------- HTML MESSAGE ROUTER ---------------

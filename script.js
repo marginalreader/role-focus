@@ -11,6 +11,14 @@ function getRolesParentFolder() {
   return (settings.rolesFolder || 'Roles').trim()
 }
 
+function deriveRoleNames(folderName) {
+  // Strip leading number+space: "1 Husband" → "Husband"
+  const displayName = folderName.replace(/^\d+\s+/, '')
+  // Lowercase and remove non-alphanumeric for @mention
+  const mentionName = displayName.toLowerCase().replace(/[^a-z0-9]/g, '')
+  return { folderName, displayName, mentionName }
+}
+
 function getRolesFromFolders() {
   const parent = getRolesParentFolder()
   const prefix = parent + '/'
@@ -18,7 +26,7 @@ function getRolesFromFolders() {
   // Keep only direct children of the parent folder (no further nesting)
   return folders
     .filter(f => f.startsWith(prefix) && !f.slice(prefix.length).includes('/'))
-    .map(f => f.slice(prefix.length))
+    .map(f => deriveRoleNames(f.slice(prefix.length)))
 }
 
 // --------------- DATE HELPERS ---------------
@@ -80,13 +88,13 @@ function isNonEmptyTask(content) {
   return trimmed.length > 0 && /\w/.test(trimmed)
 }
 
-async function getTasksForRole(roleName) {
+async function getTasksForRole(folderName) {
+  const { mentionName } = deriveRoleNames(folderName)
   const folderTasks = []
   const mentionTasks = []
-  // Normalise the mention to match how @mention is appended (spaces stripped)
-  const mentionPattern = `@${roleName.toLowerCase().replace(/\s+/g, '')}`
-  // Full vault path for this role, e.g. "Roles/Husband/"
-  const roleFolderPrefix = `${getRolesParentFolder()}/${roleName}/`
+  const mentionPattern = `@${mentionName}`
+  // Full vault path for this role, e.g. "Roles/1 Husband/"
+  const roleFolderPrefix = `${getRolesParentFolder()}/${folderName}/`
 
   // Source 1: all notes inside the role folder
   const roleNotes = (DataStore.projectNotes || []).filter(n =>
@@ -136,7 +144,7 @@ async function getTasksForRole(roleName) {
 
 async function getUnassignedTasks(lookback = 30) {
   const roles = getRolesFromFolders()
-  const mentionPatterns = roles.map(r => `@${r.toLowerCase().replace(/\s+/g, '')}`)
+  const mentionPatterns = roles.map(r => `@${r.mentionName}`)
 
   let calendarNotes = DataStore.calendarNotes || []
   if (lookback > 0) {
@@ -178,13 +186,24 @@ async function buildAndShowPanel(opts = {}) {
     ? Number(settings.defaultLookbackDays)
     : 30
   const lookback = forcedLookback !== null ? forcedLookback : defaultLookback
+  const overdueColor = settings.overdueColor || '#FF3B30'
+  const clearRoles = settings.clearRoles !== false // default true
+  const clearTags  = settings.clearTags  === true   // default false
+  const clearDates = settings.clearDates === true   // default false
 
   const roles = getRolesFromFolders()
-  const currentRole = forcedRole || roles[0] || null
+  const currentRole = forcedRole || roles[0]?.folderName || null
 
   let roleTasks = []
   if (currentRole) {
     roleTasks = await getTasksForRole(currentRole)
+  }
+
+  // Compute open task counts per role for pill badges
+  const roleCounts = {}
+  for (const role of roles) {
+    const tasks = await getTasksForRole(role.folderName)
+    roleCounts[role.folderName] = tasks.length
   }
 
   const inboxTasks = await getUnassignedTasks(lookback)
@@ -197,6 +216,11 @@ async function buildAndShowPanel(opts = {}) {
     inboxTasks,
     lookback,
     showSubContentByDefault,
+    overdueColor,
+    clearRoles,
+    clearTags,
+    clearDates,
+    roleCounts,
   }
   console.log('buildAndShowPanel: tab=' + initialTab + ' role=' + currentRole + ' tasks=' + roleTasks.length)
 
@@ -228,6 +252,7 @@ async function buildAndShowPanel(opts = {}) {
       --checkbox-border: #c8c8cc;
       --sub-bg:          #f9f9fb;
       --row-min-height:  44px;
+      --overdue-color:   #FF3B30;
     }
 
     @media (prefers-color-scheme: dark) {
@@ -319,15 +344,6 @@ async function buildAndShowPanel(opts = {}) {
     /* --------------------------------------------------------
        ROLE PILLS
     -------------------------------------------------------- */
-    .role-pills {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-      padding: 12px 16px;
-      border-bottom: 1px solid var(--border);
-      flex-shrink: 0;
-    }
-
     .role-pill {
       display: inline-flex;
       align-items: center;
@@ -388,29 +404,8 @@ async function buildAndShowPanel(opts = {}) {
     }
 
     /* --------------------------------------------------------
-       FILTER BAR
+       FILTER BAR — see new definition below with sort button
     -------------------------------------------------------- */
-    .filter-bar {
-      padding: 10px 16px;
-      border-bottom: 1px solid var(--border);
-      flex-shrink: 0;
-    }
-
-    .filter-input {
-      width: 100%;
-      padding: 8px 12px;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      background: var(--bg-secondary);
-      color: var(--text);
-      font-size: 13px;
-      font-family: inherit;
-      outline: none;
-      transition: border-color 0.12s;
-    }
-
-    .filter-input::placeholder { color: var(--text-placeholder); }
-    .filter-input:focus         { border-color: var(--accent); }
 
     /* --------------------------------------------------------
        TASK LIST
@@ -668,6 +663,122 @@ async function buildAndShowPanel(opts = {}) {
       color: var(--text-secondary);
       line-height: 1.5;
     }
+
+    /* --------------------------------------------------------
+       OVERDUE
+    -------------------------------------------------------- */
+    .task-overdue {
+      border-left: 3px solid var(--overdue-color);
+    }
+
+    .task-overdue .task-text {
+      color: var(--overdue-color);
+    }
+
+    /* --------------------------------------------------------
+       PILL BADGE
+    -------------------------------------------------------- */
+    .pill-badge {
+      margin-left: 5px;
+      font-size: 11px;
+      font-weight: 400;
+      opacity: 0.7;
+    }
+
+    .role-pill.active .pill-badge {
+      opacity: 0.85;
+    }
+
+    /* --------------------------------------------------------
+       PILLS ROW WITH TOGGLE
+    -------------------------------------------------------- */
+    .role-pills {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .pills-inner {
+      flex: 1;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .collapsed-role-label {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text);
+      align-self: center;
+    }
+
+    .pills-toggle-btn {
+      flex-shrink: 0;
+      font-size: 12px;
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: none;
+      padding: 4px 9px;
+      cursor: pointer;
+      white-space: nowrap;
+      min-height: 28px;
+      font-family: inherit;
+      transition: background 0.12s;
+      align-self: flex-start;
+    }
+
+    .pills-toggle-btn:hover { background: var(--bg-hover); }
+
+    /* --------------------------------------------------------
+       FILTER BAR WITH SORT
+    -------------------------------------------------------- */
+    .filter-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .filter-input {
+      flex: 1;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg-secondary);
+      color: var(--text);
+      font-size: 13px;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.12s;
+    }
+
+    .filter-input::placeholder { color: var(--text-placeholder); }
+    .filter-input:focus         { border-color: var(--accent); }
+
+    .sort-btn {
+      flex-shrink: 0;
+      font-size: 12px;
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: none;
+      padding: 6px 10px;
+      cursor: pointer;
+      white-space: nowrap;
+      min-height: 34px;
+      font-family: inherit;
+      transition: background 0.12s, color 0.12s;
+    }
+
+    .sort-btn:hover { background: var(--bg-hover); }
+    .sort-btn.active { color: var(--accent); border-color: var(--accent); }
   </style>
 </head>
 <body>
@@ -679,13 +790,20 @@ async function buildAndShowPanel(opts = {}) {
     // ==========================================================
     const state = {
       activeTab: 'role-focus',
-      roles: [],
-      currentRole: null,
+      roles: [],           // [{ folderName, displayName, mentionName }]
+      currentRole: null,   // folderName string
       roleTasks: [],
       inboxTasks: [],
       lookback: 30,
       filterText: '',
       showSubContentByDefault: false,
+      sortMode: 'none',    // 'none' | 'asc' | 'desc'
+      pillsCollapsed: false,
+      overdueColor: '#FF3B30',
+      clearRoles: true,
+      clearTags: false,
+      clearDates: false,
+      roleCounts: {},      // { folderName: count }
     }
 
     // ==========================================================
@@ -727,11 +845,16 @@ async function buildAndShowPanel(opts = {}) {
       const data = window.INITIAL_DATA || {}
       state.roles                = data.roles               || []
       state.activeTab            = data.initialTab          || 'role-focus'
-      state.currentRole          = data.currentRole         || (state.roles[0] || null)
+      state.currentRole          = data.currentRole         || (state.roles[0]?.folderName || null)
       state.roleTasks            = data.roleTasks           || []
       state.inboxTasks           = data.inboxTasks          || []
       state.lookback             = data.lookback            !== undefined ? data.lookback : 30
       state.showSubContentByDefault = data.showSubContentByDefault || false
+      state.overdueColor         = data.overdueColor        || '#FF3B30'
+      state.clearRoles           = data.clearRoles          !== false
+      state.clearTags            = data.clearTags           === true
+      state.clearDates           = data.clearDates          === true
+      state.roleCounts           = data.roleCounts          || {}
       render()
     }
 
@@ -759,18 +882,36 @@ async function buildAndShowPanel(opts = {}) {
     // ---------- Role Focus tab ----------
 
     function buildRoleFocusTab() {
-      const pills = state.roles.length
-        ? state.roles.map(r =>
-            \`<button class="role-pill \${r === state.currentRole ? 'active' : ''}" data-role="\${esc(r)}">\${esc(r)}</button>\`
-          ).join('')
-        : \`<span style="color:var(--text-secondary);font-size:13px">No folders found. Create a top-level folder in NotePlan to define a role.</span>\`
+      const currentRoleObj = state.roles.find(r => r.folderName === state.currentRole)
+      const currentDisplayName = currentRoleObj ? currentRoleObj.displayName : (state.currentRole || '')
 
-      const filtered = filteredTasks(state.roleTasks)
+      let pillsHtml
+      if (!state.roles.length) {
+        pillsHtml = \`<span style="color:var(--text-secondary);font-size:13px">No folders found. Create a top-level folder in NotePlan to define a role.</span>\`
+      } else if (state.pillsCollapsed) {
+        pillsHtml = \`<span class="collapsed-role-label">\${esc(currentDisplayName)}</span>\`
+      } else {
+        pillsHtml = state.roles.map(r => {
+          const count = state.roleCounts[r.folderName] || 0
+          const isActive = r.folderName === state.currentRole
+          const badgeStyle = count === 0 ? 'opacity:0.45' : ''
+          return \`<button class="role-pill \${isActive ? 'active' : ''}" data-role="\${esc(r.folderName)}">
+            \${esc(r.displayName)}<span class="pill-badge" style="\${badgeStyle}">&times;\${count}</span>
+          </button>\`
+        }).join('')
+      }
+
+      const sortLabel = state.sortMode === 'asc' ? 'Date ↑' : state.sortMode === 'desc' ? 'Date ↓' : 'Date ↕'
+      const filtered = filteredAndSortedTasks(state.roleTasks)
 
       return \`
-        <div class="role-pills">\${pills}</div>
+        <div class="role-pills">
+          <div class="pills-inner">\${pillsHtml}</div>
+          <button class="pills-toggle-btn" id="pills-toggle">\${state.pillsCollapsed ? 'Roles ▲' : 'Roles ▼'}</button>
+        </div>
         <div class="filter-bar">
           <input class="filter-input" id="filter-input" type="text" placeholder="Filter tasks…" value="\${esc(state.filterText)}">
+          <button class="sort-btn\${state.sortMode !== 'none' ? ' active' : ''}" id="sort-btn">\${sortLabel}</button>
         </div>
         <div class="task-list" id="task-list">
           \${filtered.length
@@ -778,7 +919,7 @@ async function buildAndShowPanel(opts = {}) {
             : buildEmptyState(
                 state.currentRole ? 'No open tasks' : 'No role selected',
                 state.currentRole
-                  ? \`No open tasks found for \${state.currentRole}.\`
+                  ? \`No open tasks found for \${currentDisplayName}.\`
                   : 'Select a role above to see its tasks.'
               )}
         </div>
@@ -788,7 +929,7 @@ async function buildAndShowPanel(opts = {}) {
     // ---------- Missing Roles tab ----------
 
     function buildInboxTab() {
-      const filtered = filteredTasks(state.inboxTasks)
+      const filtered = filteredAndSortedTasks(state.inboxTasks)
 
       return \`
         <div class="controls">
@@ -814,12 +955,13 @@ async function buildAndShowPanel(opts = {}) {
       const { taskContent, lineIndex, subContent = [], note, noteName } = taskData
       const hasSubContent = subContent.length > 0
       const expanded      = state.showSubContentByDefault
+      const overdue       = isOverdue(taskContent || '')
 
       // Encode noteRef as a data attribute (single-quoted JSON, apostrophes escaped)
       const noteAttr = JSON.stringify(note).replace(/'/g, '&#39;')
 
       return \`
-        <div class="task-row" data-index="\${index}" data-line="\${lineIndex}" data-note='\${noteAttr}'>
+        <div class="task-row\${overdue ? ' task-overdue' : ''}" data-index="\${index}" data-line="\${lineIndex}" data-note='\${noteAttr}'>
           <div class="task-main">
             <div class="task-checkbox" title="Mark complete"></div>
             \${hasSubContent
@@ -830,9 +972,11 @@ async function buildAndShowPanel(opts = {}) {
               <div class="task-meta">\${esc(noteName || '')}</div>
             </div>
             <div class="task-actions">
+              <button class="action-btn" data-action="show-tag">+ tag</button>
               \${mode === 'role'
-                ? \`<button class="action-btn" data-action="show-tag">+ tag</button>\`
+                ? \`<button class="action-btn" data-action="show-assign-role">+ role</button>\`
                 : \`<button class="action-btn" data-action="show-assign">Assign Role</button>\`}
+              <button class="action-btn" data-action="clear-task">clear</button>
             </div>
           </div>
           \${hasSubContent ? \`
@@ -863,10 +1007,44 @@ async function buildAndShowPanel(opts = {}) {
       return content.replace(/\s*>[\w-]+/g, '').trim()
     }
 
-    function filteredTasks(tasks) {
-      if (!state.filterText) return tasks
-      const q = state.filterText.toLowerCase()
-      return tasks.filter(t => t.taskContent && t.taskContent.toLowerCase().includes(q))
+    function extractScheduledDate(content) {
+      const match = content.match(/>(\d{4}-\d{2}-\d{2})/)
+      return match ? new Date(match[1]) : null
+    }
+
+    function isOverdue(content) {
+      const date = extractScheduledDate(content)
+      if (!date) return false
+      const today = new Date()
+      today.setHours(0, 0, 0, 0)
+      return date < today
+    }
+
+    function clearTaskData(content, clearRoles, clearTags, clearDates) {
+      let result = content
+      if (clearDates) result = result.replace(/>\S+/g, '')
+      if (clearTags)  result = result.replace(/#\S+/g, '')
+      if (clearRoles) result = result.replace(/@\S+/g, '')
+      return result.replace(/\s{2,}/g, ' ').trim()
+    }
+
+    function filteredAndSortedTasks(tasks) {
+      let result = tasks
+      if (state.filterText) {
+        const q = state.filterText.toLowerCase()
+        result = result.filter(t => t.taskContent && t.taskContent.toLowerCase().includes(q))
+      }
+      if (state.sortMode !== 'none') {
+        result = result.slice().sort((a, b) => {
+          const da = extractScheduledDate(a.taskContent || '')
+          const db = extractScheduledDate(b.taskContent || '')
+          if (!da && !db) return 0
+          if (!da) return 1
+          if (!db) return -1
+          return state.sortMode === 'asc' ? da - db : db - da
+        })
+      }
+      return result
     }
 
     // ==========================================================
@@ -885,16 +1063,34 @@ async function buildAndShowPanel(opts = {}) {
       // Role pills
       document.querySelectorAll('.role-pill').forEach(pill => {
         pill.addEventListener('click', () => {
-          const role = pill.dataset.role
-          if (role === state.currentRole) return
-          state.currentRole = role
+          const folderName = pill.dataset.role
+          if (folderName === state.currentRole) return
+          state.currentRole = folderName
           // Update active pill immediately for feel
           document.querySelectorAll('.role-pill').forEach(p =>
-            p.classList.toggle('active', p.dataset.role === role)
+            p.classList.toggle('active', p.dataset.role === folderName)
           )
-          sendToPlugin('handleRefreshRole', { roleName: role })
+          sendToPlugin('handleRefreshRole', { roleName: folderName })
         })
       })
+
+      // Pills collapse toggle
+      const pillsToggle = document.getElementById('pills-toggle')
+      if (pillsToggle) {
+        pillsToggle.addEventListener('click', () => {
+          state.pillsCollapsed = !state.pillsCollapsed
+          render()
+        })
+      }
+
+      // Sort toggle
+      const sortBtn = document.getElementById('sort-btn')
+      if (sortBtn) {
+        sortBtn.addEventListener('click', () => {
+          state.sortMode = state.sortMode === 'none' ? 'asc' : state.sortMode === 'asc' ? 'desc' : 'none'
+          render()
+        })
+      }
 
       // Lookback buttons
       document.querySelectorAll('.lookback-btn').forEach(btn => {
@@ -923,7 +1119,7 @@ async function buildAndShowPanel(opts = {}) {
       if (!taskList) return
       const mode   = state.activeTab === 'role-focus' ? 'role' : 'inbox'
       const tasks  = state.activeTab === 'role-focus' ? state.roleTasks : state.inboxTasks
-      const filtered = filteredTasks(tasks)
+      const filtered = filteredAndSortedTasks(tasks)
       taskList.innerHTML = filtered.length
         ? filtered.map((t, i) => buildTaskRow(t, i, mode)).join('')
         : buildEmptyState('No results', 'No tasks match your filter.')
@@ -991,12 +1187,37 @@ async function buildAndShowPanel(opts = {}) {
           })
         }
 
-        // Assign role
+        // Assign role (inbox mode — fades row out after assign)
         const assignBtn = row.querySelector('[data-action="show-assign"]')
         if (assignBtn) {
           assignBtn.addEventListener('click', e => {
             e.stopPropagation()
-            showAssignRoleUI(row, noteRef, lineIndex)
+            showAssignRoleUI(row, noteRef, lineIndex, true)
+          })
+        }
+
+        // + role button (role mode — appends without fading)
+        const assignRoleBtn = row.querySelector('[data-action="show-assign-role"]')
+        if (assignRoleBtn) {
+          assignRoleBtn.addEventListener('click', e => {
+            e.stopPropagation()
+            showAssignRoleUI(row, noteRef, lineIndex, false)
+          })
+        }
+
+        // Clear task data
+        const clearBtn = row.querySelector('[data-action="clear-task"]')
+        if (clearBtn) {
+          clearBtn.addEventListener('click', e => {
+            e.stopPropagation()
+            const taskText = row.querySelector('.task-text')
+            const currentContent = taskText ? taskText.textContent : ''
+            const cleaned = clearTaskData(currentContent, state.clearRoles, state.clearTags, state.clearDates)
+            if (cleaned !== currentContent) {
+              if (taskText) taskText.textContent = cleaned
+              syncTaskContent(noteRef, lineIndex, cleaned)
+              sendToPlugin('handleClearTask', { noteRef, lineIndex, newContent: cleaned })
+            }
           })
         }
       })
@@ -1108,7 +1329,7 @@ async function buildAndShowPanel(opts = {}) {
     // ==========================================================
     // ASSIGN ROLE UI
     // ==========================================================
-    function showAssignRoleUI(row, noteRef, lineIndex) {
+    function showAssignRoleUI(row, noteRef, lineIndex, fadeOnAssign = false) {
       const existing = row.querySelector('.assign-input-row')
       if (existing) { existing.remove(); return }
 
@@ -1117,7 +1338,7 @@ async function buildAndShowPanel(opts = {}) {
       inputRow.innerHTML = \`
         <select class="inline-input" style="cursor:pointer">
           <option value="">Select a role…</option>
-          \${state.roles.map(r => \`<option value="\${esc(r)}">\${esc(r)}</option>\`).join('')}
+          \${state.roles.map(r => \`<option value="\${esc(r.mentionName)}">\${esc(r.displayName)}</option>\`).join('')}
         </select>
         <button class="inline-confirm">Assign</button>
         <button class="inline-cancel">Cancel</button>
@@ -1128,18 +1349,25 @@ async function buildAndShowPanel(opts = {}) {
       select.focus()
 
       const confirm = () => {
-        const role = select.value
-        if (role) {
-          sendToPlugin('handleAssignRole', { noteRef, lineIndex, role })
-          // Optimistic: remove from inbox list
-          row.classList.add('fading')
-          setTimeout(() => {
-            row.remove()
-            const idx = state.inboxTasks.findIndex(
-              t => t.lineIndex === lineIndex && t.note?.filename === noteRef?.filename
-            )
-            if (idx !== -1) state.inboxTasks.splice(idx, 1)
-          }, 280)
+        const mentionName = select.value
+        if (mentionName) {
+          sendToPlugin('handleAssignRole', { noteRef, lineIndex, mentionName })
+          if (fadeOnAssign) {
+            // Optimistic: remove from inbox list
+            row.classList.add('fading')
+            setTimeout(() => {
+              row.remove()
+              const idx = state.inboxTasks.findIndex(
+                t => t.lineIndex === lineIndex && t.note?.filename === noteRef?.filename
+              )
+              if (idx !== -1) state.inboxTasks.splice(idx, 1)
+            }, 280)
+          } else {
+            // Optimistic: append mention to visible task text
+            const taskText = row.querySelector('.task-text')
+            if (taskText) taskText.textContent = taskText.textContent + \` @\${mentionName}\`
+            syncTaskContent(noteRef, lineIndex, (row.querySelector('.task-text') || {}).textContent || '')
+          }
         }
         inputRow.remove()
       }
@@ -1179,7 +1407,8 @@ async function buildAndShowPanel(opts = {}) {
 </html>
 `
 
-  const dataScript = '<script>window.INITIAL_DATA = ' + JSON.stringify(initialData) + ';<\/script>'
+  const dataScript = '<style>:root { --overdue-color: ' + overdueColor + '; }<\/style>' +
+    '<script>window.INITIAL_DATA = ' + JSON.stringify(initialData) + ';<\/script>'
   console.log('Step 10: dataScript built, length = ' + dataScript.length)
   const fullHtml = html.replace('</head>', dataScript + '</head>')
   console.log('Step 11: html ready, total length = ' + fullHtml.length)
@@ -1232,17 +1461,26 @@ async function handleAddTag(paramsStr) {
 }
 
 async function handleAssignRole(paramsStr) {
-  const { noteRef, lineIndex, role } = JSON.parse(paramsStr)
+  const { noteRef, lineIndex, mentionName } = JSON.parse(paramsStr)
   const note = getNoteByRef(noteRef)
   if (!note) return
   const paragraph = note.paragraphs.find(p => p.lineIndex === lineIndex)
   if (!paragraph) return
-  const mention = `@${role.toLowerCase().replace(/\s+/g, '')}`
-  paragraph.content = `${paragraph.content.trimEnd()} ${mention}`
+  paragraph.content = `${paragraph.content.trimEnd()} @${mentionName}`
   note.updateParagraph(paragraph)
 }
 
 async function handleEditTask(paramsStr) {
+  const { noteRef, lineIndex, newContent } = JSON.parse(paramsStr)
+  const note = getNoteByRef(noteRef)
+  if (!note) return
+  const paragraph = note.paragraphs.find(p => p.lineIndex === lineIndex)
+  if (!paragraph) return
+  paragraph.content = newContent
+  note.updateParagraph(paragraph)
+}
+
+async function handleClearTask(paramsStr) {
   const { noteRef, lineIndex, newContent } = JSON.parse(paramsStr)
   const note = getNoteByRef(noteRef)
   if (!note) return
@@ -1293,6 +1531,7 @@ async function roleHTMLMessage(messageStr) {
     handleAddTag,
     handleAssignRole,
     handleEditTask,
+    handleClearTask,
   }
   if (handlers[functionName]) {
     return await handlers[functionName](JSON.stringify(params))

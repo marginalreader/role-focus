@@ -6,7 +6,7 @@
   "plugin.name": "Role Focus",
   "plugin.description": "Manage tasks by life role with an interactive panel",
   "plugin.author": "",
-  "plugin.version": "0.1.0",
+  "plugin.version": "0.2.0",
   "plugin.script": "script.js",
   "plugin.url": "",
   "plugin.commands": [
@@ -69,6 +69,34 @@
       "title": "Expand Sub-Content by Default",
       "description": "If enabled, indented notes under tasks are shown expanded rather than collapsed.",
       "default": "false"
+    },
+    {
+      "type": "bool",
+      "key": "clearRoles",
+      "title": "Clear Button: Remove Roles (@mentions)",
+      "description": "When the clear button is clicked, remove @role mentions from the task.",
+      "default": "true"
+    },
+    {
+      "type": "bool",
+      "key": "clearTags",
+      "title": "Clear Button: Remove Tags (#tags)",
+      "description": "When the clear button is clicked, remove #tags from the task.",
+      "default": "false"
+    },
+    {
+      "type": "bool",
+      "key": "clearDates",
+      "title": "Clear Button: Remove Dates (>dates)",
+      "description": "When the clear button is clicked, remove >date scheduling from the task.",
+      "default": "false"
+    },
+    {
+      "type": "string",
+      "key": "overdueColor",
+      "title": "Overdue Task Highlight Color",
+      "description": "Hex color used to highlight overdue tasks. Default is NotePlan red: #FF3B30",
+      "default": "#FF3B30"
     }
   ]
 }

@@ -1195,15 +1195,19 @@ async function buildAndShowPanel(opts = {}) {
           let clickTimer = null
           taskText.addEventListener('click', e => {
             e.stopPropagation()
+            console.log('single click fired, setting timer')
             clickTimer = setTimeout(() => {
+              console.log('single click timer fired, opening note')
               clickTimer = null
               sendToPlugin('handleOpenNote', { noteRef, lineIndex })
             }, 250)
           })
           taskText.addEventListener('dblclick', e => {
             e.stopPropagation()
+            console.log('double click fired, clearing timer: ' + clickTimer)
             clearTimeout(clickTimer)
             clickTimer = null
+            console.log('starting inline edit')
             startInlineEdit(row, taskText, noteRef, lineIndex)
           })
         }
@@ -1322,15 +1326,19 @@ async function buildAndShowPanel(opts = {}) {
       let clickTimer = null
       el.addEventListener('click', e => {
         e.stopPropagation()
+        console.log('makeTaskTextEl single click fired, setting timer')
         clickTimer = setTimeout(() => {
+          console.log('makeTaskTextEl single click timer fired, opening note')
           clickTimer = null
           sendToPlugin('handleOpenNote', { noteRef, lineIndex })
         }, 250)
       })
       el.addEventListener('dblclick', e => {
         e.stopPropagation()
+        console.log('makeTaskTextEl double click fired, clearing timer: ' + clickTimer)
         clearTimeout(clickTimer)
         clickTimer = null
+        console.log('makeTaskTextEl starting inline edit')
         startInlineEdit(row, el, noteRef, lineIndex)
       })
       return el

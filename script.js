@@ -1032,7 +1032,7 @@ async function buildAndShowPanel(opts = {}) {
     // Strip NotePlan date-forwarding markers (>tomorrow, >2026-03-24, etc.) from display text.
     // Does NOT affect the content written back to NotePlan.
     function displayContent(content) {
-      const cleaned = content.replace(/\s*>[\w-]+/g, '').trim()
+      const cleaned = content.replace(/\\s*>[\\w-]+/g, '').trim()
       if (cleaned !== content.trim()) {
         console.log('displayContent stripped >tokens: "' + content + '" → "' + cleaned + '"')
       }
@@ -1041,13 +1041,10 @@ async function buildAndShowPanel(opts = {}) {
 
     function extractScheduledDate(content) {
       if (!content) return null
-      // Diagnostic: log char codes around any > or non-ASCII character
-      for (let i = 0; i < content.length; i++) {
-        if (content[i] === '>' || content.charCodeAt(i) > 127) {
-          console.log('char at ' + i + ': "' + content[i] + '" charCode=' + content.charCodeAt(i))
-        }
-      }
-      const match = content.match(/>(\d{4}-\d{2}-\d{2})/)
+      // Diagnostic: hardcoded test to confirm regex works in this JS context
+      const test1 = 'test >2025-10-10 @husband'.match(/>(\\d{4}-\\d{2}-\\d{2})/)
+      console.log('hardcoded test match: ' + JSON.stringify(test1))
+      const match = content.match(/>(\\d{4}-\\d{2}-\\d{2})/)
       console.log('extractScheduledDate: match=' + JSON.stringify(match) + ' content="' + content.slice(0, 60) + '"')
       return match ? new Date(match[1]) : null
     }
@@ -1063,10 +1060,10 @@ async function buildAndShowPanel(opts = {}) {
 
     function clearTaskData(content, clearRoles, clearTags, clearDates) {
       let result = content
-      if (clearDates) result = result.replace(/>\S+/g, '')
-      if (clearTags)  result = result.replace(/#\S+/g, '')
-      if (clearRoles) result = result.replace(/@\S+/g, '')
-      return result.replace(/\s{2,}/g, ' ').trim()
+      if (clearDates) result = result.replace(/>\\S+/g, '')
+      if (clearTags)  result = result.replace(/#\\S+/g, '')
+      if (clearRoles) result = result.replace(/@\\S+/g, '')
+      return result.replace(/\\s{2,}/g, ' ').trim()
     }
 
     function filteredAndSortedTasks(tasks) {

@@ -190,7 +190,8 @@ async function buildAndShowPanel(opts = {}) {
   const clearTags  = settings.clearTags  === true || settings.clearTags  === 'true'
   const clearDates = settings.clearDates === true || settings.clearDates === 'true'
 
-  console.log('Step 1: settings read, tab=' + initialTab + ' clearRoles=' + clearRoles + ' clearTags=' + clearTags + ' clearDates=' + clearDates + ' overdueColor=' + overdueColor)
+  console.log('Step 1: raw settings = ' + JSON.stringify(settings))
+  console.log('Step 1: parsed clearRoles=' + clearRoles + ' clearTags=' + clearTags + ' clearDates=' + clearDates + ' overdueColor=' + overdueColor)
 
   const roles = getRolesFromFolders()
   const currentRole = forcedRole || roles[0]?.folderName || null
@@ -1628,6 +1629,11 @@ function onUpdateOrInstall() {
   // Future: migrate settings if needed
 }
 
-function onSettingsUpdated() {
-  // Future: reload open panel with updated settings
+async function onSettingsUpdated() {
+  try {
+    console.log('onSettingsUpdated: raw settings = ' + JSON.stringify(DataStore.settings))
+    await buildAndShowPanel()
+  } catch (e) {
+    console.log('onSettingsUpdated error: ' + e.message)
+  }
 }

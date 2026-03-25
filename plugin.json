@@ -5,8 +5,10 @@
   "plugin.id": "user.role-focus",
   "plugin.name": "Role Focus",
   "plugin.description": "Manage tasks by life role with an interactive panel",
-  "plugin.author": "",
-  "plugin.version": "0.2.8",
+  "plugin.author": "Ryan Malone",
+  "plugin.version": "0.2.3",
+  "plugin.icon": "bullseye",
+  "plugin.iconColor": "blue-500",
   "plugin.script": "script.js",
   "plugin.url": "",
   "plugin.commands": [

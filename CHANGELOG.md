@@ -1,82 +1,91 @@
-# Role Focus Plugin — v0.1 Release Notes
+# Role Focus Plugin — Release Notes
 
-**Release Date:** March 24, 2026
 **Plugin ID:** user.role-focus
+**Author:** Ryan Malone
 **Minimum NotePlan Version:** 3.3.2
 
 ---
 
-## Overview
+## v0.2.10
+*Released March 25, 2026*
 
-Role Focus is a NotePlan plugin that helps you manage tasks through the lens of your life roles. Built for productivity systems rooted in GTD but organized around personal roles rather than areas of focus, it provides an interactive panel docked inside NotePlan for browsing, acting on, and triaging your tasks by role.
+### New Features
 
----
+**Smart Role Name Derivation**
+Role folders can now be prefixed with numbers for alphanumeric ordering in NotePlan (e.g. `01 Husband`, `02 Father`) without affecting display names or mentions. The plugin automatically strips leading numbers — `01 Husband` displays as `Husband` and matches as `@husband`.
 
-## Features
+**Collapsible Role Pills with Task Counts**
+The role pill row now shows a live task count badge on each pill (e.g. `Husband ×4`). A `Roles ▼` toggle collapses the pill row to save space, showing only the currently selected role. Expand it again with `Roles ▲`.
 
-### Role Focus Tab
-- **Auto-detected roles** — roles are automatically discovered from subfolders inside your `Roles/` folder. Add a new folder and it appears instantly — no configuration needed.
-- **Role pills** — switch between roles with a single click. Task list updates live.
-- **Task list** — shows all open tasks for the selected role, pulled from both the role folder and any note containing `@rolename` mentions (e.g. calendar notes).
-- **Sub-content** — indented notes and blockquotes under a task are captured and shown with an expandable disclosure arrow.
-- **Filter bar** — live text filter to search within the current role's tasks.
-- **Source note** — each task shows the name of the note it came from in subtle grey text.
+**Assign Role from Task View**
+A `+ role` button is now available on every task row in the Role Focus tab — the same role assignment feature previously only available in the Missing Roles tab. Useful for reassigning or adding a role mention to a task without switching tabs.
 
-### Missing Roles Tab
-- **Unassigned task scanner** — scans daily/calendar notes for tasks that have no `@role` mention assigned.
-- **30 Days / All Time toggle** — switch between a 30-day lookback (default) and all-time scan.
-- **Assign role** — assign a role to any unassigned task directly from the panel. Appends `@rolename` to the task in the source note.
+**Clear Data Button**
+A `clear` button on each task row strips selected metadata from the task, writing the cleaned version back to the source note. Configure what gets cleared in plugin settings — roles (`@mentions`), tags (`#tags`), and/or dates (`>dates`) can each be toggled independently.
 
-### Task Actions
-- **Mark complete** — check the circle to mark a task done. Updates the source note instantly.
-- **Add tag** — click `+ tag` to append a `#hashtag` to any task without leaving the panel.
-- **Edit task** — double-click any task text to edit it inline. Saves back to the source note on Enter or blur.
-- **Open note** — single-click any task text to open the source note at that line in the NotePlan editor.
+**Sort Tasks by Scheduled Date**
+A `Date ↕` toggle button in the filter bar sorts tasks by their `>YYYY-MM-DD` scheduled date. Cycles through: no sort → ascending (soonest first) → descending (latest first). Tasks with no date sort to the bottom.
 
-### Design
-- Docked inside NotePlan's main window — no floating windows
-- Dark mode support
-- Mobile-friendly touch targets (iPhone compatible)
-- Clean, minimal UI consistent with NotePlan's aesthetic
+**Overdue Task Highlighting**
+Tasks with a scheduled `>date` in the past are highlighted with a colored left border and text color. Default color is NotePlan's native red (`#FF3B30`). Customize the color with any hex value in plugin settings.
 
----
+### Improvements
+- Dramatically faster load times — the plugin now only scans notes inside the Roles folder and calendar notes within the lookback window, rather than the entire vault
+- Missing Roles tab loads on demand (first click) rather than on startup, further improving initial load speed
+- Role counts are pre-calculated at startup so pill badges appear immediately
+- Date tokens (`>2026-03-25`) are now visible in task text rather than being stripped from the display
 
-## Role System
-
-| Source | How it works |
-|---|---|
-| Role folders | Any note inside `Roles/Husband/` automatically belongs to the Husband role |
-| `@mentions` | Tasks anywhere (including daily notes) tagged `@husband` are pulled into the Husband role |
-
-**Current roles:** Husband · Father · Sasha's Caregiver · Athlete
-
-To add a new role: create a subfolder inside `Roles/` — it appears automatically.
-
----
-
-## Plugin Settings
-
+### Settings Added
 | Setting | Default | Description |
 |---|---|---|
-| `rolesFolder` | `Roles` | Root folder containing your role subfolders |
-| `defaultLookbackDays` | `30` | How many days back to scan for unassigned tasks |
+| `clearRoles` | `true` | Clear button removes `@role` mentions |
+| `clearTags` | `false` | Clear button removes `#tags` |
+| `clearDates` | `false` | Clear button removes `>date` tokens |
+| `overdueColor` | `#FF3B30` | Hex color for overdue task highlighting |
+
+---
+
+## v0.1.0
+*Released March 24, 2026*
+
+### Initial Release
+
+**Role Focus Tab**
+- Auto-detects roles from subfolders inside the configured Roles folder — no hardcoded role list
+- Role pill buttons switch the task list instantly
+- Tasks pulled from both the role folder and any note with an `@rolename` mention (including daily/calendar notes)
+- Sub-content support — indented notes and blockquotes under a task are shown with an expandable disclosure arrow
+- Live filter bar to search within the current role's tasks
+- Source note name shown beneath each task in subtle grey
+
+**Missing Roles Tab**
+- Scans daily/calendar notes for tasks with no `@role` mention assigned
+- 30 Days / All Time lookback toggle
+- Assign a role to any unassigned task directly from the panel
+
+**Task Actions**
+- Mark complete — checks off the task in the source note instantly
+- Add tag — appends a `#hashtag` to the task without leaving the panel
+- Edit task — double-click to edit inline, saves to the source note on Enter
+- Open note — single-click to open the source note at that exact line
+
+**Design**
+- Docked inside NotePlan's main window
+- Dark mode support
+- Mobile-friendly touch targets (iPhone compatible)
+
+### Settings
+| Setting | Default | Description |
+|---|---|---|
+| `rolesFolder` | `Roles` | Root folder containing role subfolders |
+| `defaultLookbackDays` | `30` | Days back to scan for unassigned tasks |
 | `showSubContentByDefault` | `false` | Expand sub-content by default |
 
----
-
-## Known Limitations
-
-- Tasks are read at panel open time — adding new tasks to NotePlan while the panel is open requires reopening the panel to see them
-- No ability to create new tasks from within the panel (planned for a future version)
-
----
-
-## Commands
-
+### Commands
 | Command | Alias | Description |
 |---|---|---|
 | `/role focus` | `rf`, `focus` | Open the Role Focus panel |
-| `/missing roles` | `triage`, `unassigned` | Open the panel on the Missing Roles tab |
+| `/missing roles` | `triage`, `unassigned` | Open on the Missing Roles tab |
 
 ---
 

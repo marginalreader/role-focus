@@ -1032,11 +1032,23 @@ async function buildAndShowPanel(opts = {}) {
     // Strip NotePlan date-forwarding markers (>tomorrow, >2026-03-24, etc.) from display text.
     // Does NOT affect the content written back to NotePlan.
     function displayContent(content) {
-      return content.replace(/\s*>[\w-]+/g, '').trim()
+      const cleaned = content.replace(/\s*>[\w-]+/g, '').trim()
+      if (cleaned !== content.trim()) {
+        console.log('displayContent stripped >tokens: "' + content + '" → "' + cleaned + '"')
+      }
+      return cleaned
     }
 
     function extractScheduledDate(content) {
+      if (!content) return null
+      // Diagnostic: log char codes around any > or non-ASCII character
+      for (let i = 0; i < content.length; i++) {
+        if (content[i] === '>' || content.charCodeAt(i) > 127) {
+          console.log('char at ' + i + ': "' + content[i] + '" charCode=' + content.charCodeAt(i))
+        }
+      }
       const match = content.match(/>(\d{4}-\d{2}-\d{2})/)
+      console.log('extractScheduledDate: match=' + JSON.stringify(match) + ' content="' + content.slice(0, 60) + '"')
       return match ? new Date(match[1]) : null
     }
 

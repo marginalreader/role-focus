@@ -88,18 +88,18 @@ function isNonEmptyTask(content) {
   return trimmed.length > 0 && /\w/.test(trimmed)
 }
 
-async function getTasksForRole(folderName) {
+// noteCache: { projectNotes, calendarNotes } — pass in to avoid repeated DataStore access
+function getTasksForRole(folderName, noteCache) {
   const { mentionName } = deriveRoleNames(folderName)
   const folderTasks = []
   const mentionTasks = []
   const mentionPattern = `@${mentionName}`
-  // Full vault path for this role, e.g. "Roles/1 Husband/"
   const roleFolderPrefix = `${getRolesParentFolder()}/${folderName}/`
+  const projectNotes  = noteCache ? noteCache.projectNotes  : (DataStore.projectNotes  || [])
+  const calendarNotes = noteCache ? noteCache.calendarNotes : (DataStore.calendarNotes || [])
 
   // Source 1: all notes inside the role folder
-  const roleNotes = (DataStore.projectNotes || []).filter(n =>
-    n.filename.startsWith(roleFolderPrefix)
-  )
+  const roleNotes = projectNotes.filter(n => n.filename.startsWith(roleFolderPrefix))
   for (const note of roleNotes) {
     const tasks = note.paragraphs.filter(p => p.type === 'open' && isNonEmptyTask(p.content))
     if (tasks.length === 0) continue
@@ -113,7 +113,7 @@ async function getTasksForRole(folderName) {
   }
 
   // Source 2: any note (project or calendar) containing @rolename, outside the role folder
-  const allNotes = [...(DataStore.projectNotes || []), ...(DataStore.calendarNotes || [])]
+  const allNotes = [...projectNotes, ...calendarNotes]
   for (const note of allNotes) {
     if (note.filename.startsWith(roleFolderPrefix)) continue
     const tasks = note.paragraphs.filter(p =>
@@ -142,11 +142,10 @@ async function getTasksForRole(folderName) {
   })
 }
 
-async function getUnassignedTasks(lookback = 30) {
+function getUnassignedTasks(lookback = 30, noteCache) {
   const roles = getRolesFromFolders()
   const mentionPatterns = roles.map(r => `@${r.mentionName}`)
-
-  let calendarNotes = DataStore.calendarNotes || []
+  let calendarNotes = noteCache ? noteCache.calendarNotes : (DataStore.calendarNotes || [])
   if (lookback > 0) {
     calendarNotes = calendarNotes.filter(n => n.date && isWithinDays(n.date, lookback))
   }
@@ -194,19 +193,29 @@ async function buildAndShowPanel(opts = {}) {
   const roles = getRolesFromFolders()
   const currentRole = forcedRole || roles[0]?.folderName || null
 
-  let roleTasks = []
-  if (currentRole) {
-    roleTasks = await getTasksForRole(currentRole)
+  // Fetch notes once and reuse across all queries
+  const noteCache = {
+    projectNotes:  DataStore.projectNotes  || [],
+    calendarNotes: DataStore.calendarNotes || [],
   }
+  console.log('buildAndShowPanel: loaded ' + noteCache.projectNotes.length + ' project notes, ' + noteCache.calendarNotes.length + ' calendar notes')
 
-  // Compute open task counts per role for pill badges
-  const roleCounts = {}
-  for (const role of roles) {
-    const tasks = await getTasksForRole(role.folderName)
-    roleCounts[role.folderName] = tasks.length
-  }
+  // Run initial role tasks and inbox tasks in parallel
+  const [roleTasks, inboxTasks] = await Promise.all([
+    currentRole ? Promise.resolve(getTasksForRole(currentRole, noteCache)) : Promise.resolve([]),
+    Promise.resolve(getUnassignedTasks(lookback, noteCache)),
+  ])
 
-  const inboxTasks = await getUnassignedTasks(lookback)
+  // Compute role counts in parallel, reusing already-fetched tasks for currentRole
+  const roleCountEntries = await Promise.all(
+    roles.map(role => {
+      const count = role.folderName === currentRole
+        ? roleTasks.length
+        : getTasksForRole(role.folderName, noteCache).length
+      return [role.folderName, count]
+    })
+  )
+  const roleCounts = Object.fromEntries(roleCountEntries)
 
   const initialData = {
     roles,
@@ -828,6 +837,7 @@ async function buildAndShowPanel(opts = {}) {
       if (data.type === 'roleData') {
         state.currentRole = data.roleName
         state.roleTasks   = data.tasks || []
+        state.roleCounts[data.roleName] = (data.tasks || []).length
         state.filterText  = ''
         render()
       } else if (data.type === 'inboxData') {
@@ -1014,6 +1024,7 @@ async function buildAndShowPanel(opts = {}) {
 
     function isOverdue(content) {
       const date = extractScheduledDate(content)
+      console.log('isOverdue check: content="' + content + '" date=' + date + ' overdue=' + (date ? date < new Date() : false))
       if (!date) return false
       const today = new Date()
       today.setHours(0, 0, 0, 0)
@@ -1029,6 +1040,8 @@ async function buildAndShowPanel(opts = {}) {
     }
 
     function filteredAndSortedTasks(tasks) {
+      console.log('sort mode: ' + state.sortMode + ' tasks: ' + tasks.length)
+      tasks.forEach(t => console.log('  task date: ' + extractScheduledDate(t.taskContent) + ' content: ' + (t.taskContent || '').slice(0, 40)))
       let result = tasks
       if (state.filterText) {
         const q = state.filterText.toLowerCase()
@@ -1212,7 +1225,9 @@ async function buildAndShowPanel(opts = {}) {
             e.stopPropagation()
             const taskText = row.querySelector('.task-text')
             const currentContent = taskText ? taskText.textContent : ''
+            console.log('clear clicked: content="' + currentContent + '" clearRoles=' + state.clearRoles + ' clearTags=' + state.clearTags + ' clearDates=' + state.clearDates)
             const cleaned = clearTaskData(currentContent, state.clearRoles, state.clearTags, state.clearDates)
+            console.log('clear result: cleaned="' + cleaned + '" changed=' + (cleaned !== currentContent))
             if (cleaned !== currentContent) {
               if (taskText) taskText.textContent = cleaned
               syncTaskContent(noteRef, lineIndex, cleaned)
@@ -1481,11 +1496,13 @@ async function handleEditTask(paramsStr) {
 }
 
 async function handleClearTask(paramsStr) {
+  console.log('handleClearTask called: ' + paramsStr)
   const { noteRef, lineIndex, newContent } = JSON.parse(paramsStr)
   const note = getNoteByRef(noteRef)
-  if (!note) return
+  if (!note) { console.log('handleClearTask: note not found for ref: ' + JSON.stringify(noteRef)); return }
   const paragraph = note.paragraphs.find(p => p.lineIndex === lineIndex)
-  if (!paragraph) return
+  if (!paragraph) { console.log('handleClearTask: paragraph not found at lineIndex ' + lineIndex); return }
+  console.log('handleClearTask: updating "' + paragraph.content + '" → "' + newContent + '"')
   paragraph.content = newContent
   note.updateParagraph(paragraph)
 }
@@ -1503,14 +1520,16 @@ async function pushToPanel(type, data) {
 async function handleRefreshRole(paramsStr) {
   const { roleName } = JSON.parse(paramsStr)
   console.log('handleRefreshRole: fetching tasks for ' + roleName)
-  const tasks = await getTasksForRole(roleName)
+  const noteCache = { projectNotes: DataStore.projectNotes || [], calendarNotes: DataStore.calendarNotes || [] }
+  const tasks = getTasksForRole(roleName, noteCache)
   console.log('handleRefreshRole: fetched ' + tasks.length + ' tasks')
   await pushToPanel('roleData', { roleName, tasks })
 }
 
 async function handleRefreshInbox(paramsStr) {
   const { lookback } = JSON.parse(paramsStr)
-  const tasks = await getUnassignedTasks(Number(lookback))
+  const noteCache = { projectNotes: DataStore.projectNotes || [], calendarNotes: DataStore.calendarNotes || [] }
+  const tasks = getUnassignedTasks(Number(lookback), noteCache)
   console.log('handleRefreshInbox: fetched ' + tasks.length + ' tasks')
   await pushToPanel('inboxData', { tasks, lookback: Number(lookback) })
 }

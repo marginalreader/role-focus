@@ -190,39 +190,43 @@ async function buildAndShowPanel(opts = {}) {
   const clearTags  = settings.clearTags  === true   // default false
   const clearDates = settings.clearDates === true   // default false
 
+  console.log('Step 1: settings read, tab=' + initialTab)
+
   const roles = getRolesFromFolders()
   const currentRole = forcedRole || roles[0]?.folderName || null
+  console.log('Step 2: roles derived, count=' + roles.length + ' currentRole=' + currentRole)
 
-  // Fetch notes once and reuse across all queries
+  // Fetch notes once, pre-filtered to the relevant working set.
+  // Project notes: only notes inside the Roles folder (ignore rest of vault).
+  // Calendar notes: only within the lookback window (inbox only ever scans these).
+  const rolesParentFolder = getRolesParentFolder()
+  const lookbackCutoff = new Date()
+  lookbackCutoff.setDate(lookbackCutoff.getDate() - (lookback > 0 ? lookback : 36500))
   const noteCache = {
-    projectNotes:  DataStore.projectNotes  || [],
-    calendarNotes: DataStore.calendarNotes || [],
+    projectNotes:  (DataStore.projectNotes  || []).filter(n => n.filename.startsWith(rolesParentFolder + '/')),
+    calendarNotes: lookback > 0
+      ? (DataStore.calendarNotes || []).filter(n => n.date && n.date >= lookbackCutoff)
+      : (DataStore.calendarNotes || []),
   }
-  console.log('buildAndShowPanel: loaded ' + noteCache.projectNotes.length + ' project notes, ' + noteCache.calendarNotes.length + ' calendar notes')
+  console.log('Step 3: notes filtered, projectNotes=' + noteCache.projectNotes.length + ' calendarNotes=' + noteCache.calendarNotes.length)
 
-  // Run initial role tasks and inbox tasks in parallel
-  const [roleTasks, inboxTasks] = await Promise.all([
-    currentRole ? Promise.resolve(getTasksForRole(currentRole, noteCache)) : Promise.resolve([]),
-    Promise.resolve(getUnassignedTasks(lookback, noteCache)),
-  ])
+  // Load ONLY the active role's tasks on startup.
+  // Inbox tasks are deferred — fetched when user first clicks Missing Roles tab.
+  const roleTasks = currentRole ? getTasksForRole(currentRole, noteCache) : []
+  console.log('Step 4: role tasks fetched, count=' + roleTasks.length)
 
-  // Compute role counts in parallel, reusing already-fetched tasks for currentRole
-  const roleCountEntries = await Promise.all(
-    roles.map(role => {
-      const count = role.folderName === currentRole
-        ? roleTasks.length
-        : getTasksForRole(role.folderName, noteCache).length
-      return [role.folderName, count]
-    })
-  )
-  const roleCounts = Object.fromEntries(roleCountEntries)
+  // Seed role counts with just the current role; others update as roles are visited
+  const roleCounts = {}
+  if (currentRole) roleCounts[currentRole] = roleTasks.length
 
+  console.log('Step 5: building initialData')
   const initialData = {
     roles,
     initialTab,
     currentRole,
     roleTasks,
-    inboxTasks,
+    inboxTasks: [],   // deferred — loaded on first Missing Roles tab click
+    inboxLoaded: false,
     lookback,
     showSubContentByDefault,
     overdueColor,
@@ -231,7 +235,7 @@ async function buildAndShowPanel(opts = {}) {
     clearDates,
     roleCounts,
   }
-  console.log('buildAndShowPanel: tab=' + initialTab + ' role=' + currentRole + ' tasks=' + roleTasks.length)
+  console.log('Step 6: initialData ready, building HTML')
 
   // Panel HTML inlined — avoids file loading issues in NotePlan
   const html = `<!DOCTYPE html>
@@ -813,6 +817,7 @@ async function buildAndShowPanel(opts = {}) {
       clearTags: false,
       clearDates: false,
       roleCounts: {},      // { folderName: count }
+      inboxLoaded: false,
     }
 
     // ==========================================================
@@ -841,9 +846,10 @@ async function buildAndShowPanel(opts = {}) {
         state.filterText  = ''
         render()
       } else if (data.type === 'inboxData') {
-        state.inboxTasks = data.tasks || []
-        state.lookback   = data.lookback
-        state.filterText = ''
+        state.inboxTasks  = data.tasks || []
+        state.lookback    = data.lookback
+        state.inboxLoaded = true
+        state.filterText  = ''
         render()
       }
     }
@@ -865,6 +871,7 @@ async function buildAndShowPanel(opts = {}) {
       state.clearTags            = data.clearTags           === true
       state.clearDates           = data.clearDates          === true
       state.roleCounts           = data.roleCounts          || {}
+      state.inboxLoaded          = data.inboxLoaded         === true
       render()
     }
 
@@ -941,6 +948,12 @@ async function buildAndShowPanel(opts = {}) {
     function buildInboxTab() {
       const filtered = filteredAndSortedTasks(state.inboxTasks)
 
+      const taskListHtml = !state.inboxLoaded
+        ? \`<div class="empty-state"><div class="empty-state-title">Loading…</div><div class="empty-state-body">Scanning calendar notes for unassigned tasks.</div></div>\`
+        : (filtered.length
+            ? filtered.map((t, i) => buildTaskRow(t, i, 'inbox')).join('')
+            : buildEmptyState('No unassigned tasks', 'All tasks in the selected range have a role assigned.'))
+
       return \`
         <div class="controls">
           <div class="lookback-toggle">
@@ -952,9 +965,7 @@ async function buildAndShowPanel(opts = {}) {
           <input class="filter-input" id="filter-input" type="text" placeholder="Filter tasks…" value="\${esc(state.filterText)}">
         </div>
         <div class="task-list" id="task-list">
-          \${filtered.length
-            ? filtered.map((t, i) => buildTaskRow(t, i, 'inbox')).join('')
-            : buildEmptyState('No unassigned tasks', 'All tasks in the selected range have a role assigned.')}
+          \${taskListHtml}
         </div>
       \`
     }
@@ -1069,7 +1080,13 @@ async function buildAndShowPanel(opts = {}) {
         btn.addEventListener('click', () => {
           state.activeTab  = btn.dataset.tab
           state.filterText = ''
-          render()
+          // Defer inbox fetch until user first opens the Missing Roles tab
+          if (state.activeTab === 'inbox-triage' && !state.inboxLoaded) {
+            render() // show loading state immediately
+            sendToPlugin('handleRefreshInbox', { lookback: state.lookback })
+          } else {
+            render()
+          }
         })
       })
 
@@ -1424,11 +1441,12 @@ async function buildAndShowPanel(opts = {}) {
 
   const dataScript = '<style>:root { --overdue-color: ' + overdueColor + '; }<\/style>' +
     '<script>window.INITIAL_DATA = ' + JSON.stringify(initialData) + ';<\/script>'
-  console.log('Step 10: dataScript built, length = ' + dataScript.length)
+  console.log('Step 7: dataScript built, length=' + dataScript.length)
   const fullHtml = html.replace('</head>', dataScript + '</head>')
-  console.log('Step 11: html ready, total length = ' + fullHtml.length)
+  console.log('Step 8: fullHtml ready, length=' + fullHtml.length)
+  console.log('Step 9: calling showInMainWindow')
   HTMLView.showInMainWindow(fullHtml, 'Role Focus', { id: PANEL_WINDOW_ID, splitView: false, icon: 'bullseye', iconColor: 'blue-500' })
-  console.log('showInMainWindow called with id: ' + PANEL_WINDOW_ID)
+  console.log('Step 10: showInMainWindow returned')
 }
 
 // --------------- COMMAND HANDLERS ---------------

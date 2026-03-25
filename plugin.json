@@ -3,10 +3,10 @@
   "macOS.minVersion": "10.15.7",
   "iOS.minVersion": "14",
   "plugin.id": "user.role-focus",
-  "plugin.name": "Role Focus",
+  "plugin.name": "🎯 Role Focus",
   "plugin.description": "Manage tasks by life role with an interactive panel",
   "plugin.author": "Ryan Malone",
-  "plugin.version": "0.2.9",
+  "plugin.version": "0.2.10",
   "plugin.script": "script.js",
   "plugin.url": "",
   "plugin.commands": [

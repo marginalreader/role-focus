@@ -1050,16 +1050,18 @@ async function buildAndShowPanel(opts = {}) {
       console.log('hardcoded test match: ' + JSON.stringify(test1))
       const match = content.match(/>(\\d{4}-\\d{2}-\\d{2})/)
       console.log('extractScheduledDate: match=' + JSON.stringify(match) + ' content="' + content.slice(0, 60) + '"')
-      return match ? new Date(match[1]) : null
+      if (!match) return null
+      const [y, m, d] = match[1].split('-').map(Number)
+      return new Date(y, m - 1, d)
     }
 
-    function isOverdue(content) {
-      const date = extractScheduledDate(content)
-      console.log('isOverdue check: content="' + content + '" date=' + date + ' overdue=' + (date ? date <= new Date() : false))
+    function isOverdue(rawContent) {
+      const date = extractScheduledDate(rawContent)
       if (!date) return false
-      const today = new Date()
-      today.setHours(23, 59, 59, 999)
-      return date <= today
+      const endOfToday = new Date()
+      endOfToday.setHours(23, 59, 59, 999)
+      console.log('isOverdue: date=' + date.toISOString() + ' endOfToday=' + endOfToday.toISOString() + ' overdue=' + (date <= endOfToday))
+      return date <= endOfToday
     }
 
     function clearTaskData(content, clearRoles, clearTags, clearDates) {

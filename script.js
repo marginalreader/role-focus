@@ -190,7 +190,7 @@ async function buildAndShowPanel(opts = {}) {
   const clearTags  = settings.clearTags  === true   // default false
   const clearDates = settings.clearDates === true   // default false
 
-  console.log('Step 1: settings read, tab=' + initialTab)
+  console.log('Step 1: settings read, tab=' + initialTab + ' clearRoles=' + clearRoles + ' clearTags=' + clearTags + ' clearDates=' + clearDates + ' overdueColor=' + overdueColor)
 
   const roles = getRolesFromFolders()
   const currentRole = forcedRole || roles[0]?.folderName || null
@@ -1029,14 +1029,9 @@ async function buildAndShowPanel(opts = {}) {
         </div>\`
     }
 
-    // Strip NotePlan date-forwarding markers (>tomorrow, >2026-03-24, etc.) from display text.
-    // Does NOT affect the content written back to NotePlan.
+    // Pass-through for display — dates (>YYYY-MM-DD) are kept visible.
     function displayContent(content) {
-      const cleaned = content.replace(/\\s*>[\\w-]+/g, '').trim()
-      if (cleaned !== content.trim()) {
-        console.log('displayContent stripped >tokens: "' + content + '" → "' + cleaned + '"')
-      }
-      return cleaned
+      return content
     }
 
     function extractScheduledDate(content) {

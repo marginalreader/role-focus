@@ -186,9 +186,9 @@ async function buildAndShowPanel(opts = {}) {
     : 30
   const lookback = forcedLookback !== null ? forcedLookback : defaultLookback
   const overdueColor = settings.overdueColor || '#FF3B30'
-  const clearRoles = settings.clearRoles !== false // default true
-  const clearTags  = settings.clearTags  === true   // default false
-  const clearDates = settings.clearDates === true   // default false
+  const clearRoles = settings.clearRoles === true || settings.clearRoles === 'true'
+  const clearTags  = settings.clearTags  === true || settings.clearTags  === 'true'
+  const clearDates = settings.clearDates === true || settings.clearDates === 'true'
 
   console.log('Step 1: settings read, tab=' + initialTab + ' clearRoles=' + clearRoles + ' clearTags=' + clearTags + ' clearDates=' + clearDates + ' overdueColor=' + overdueColor)
 

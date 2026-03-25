@@ -6,7 +6,7 @@
   "plugin.name": "Role Focus",
   "plugin.description": "Manage tasks by life role with an interactive panel",
   "plugin.author": "",
-  "plugin.version": "0.2.7",
+  "plugin.version": "0.2.8",
   "plugin.script": "script.js",
   "plugin.url": "",
   "plugin.commands": [
@@ -71,24 +71,27 @@
       "default": "false"
     },
     {
-      "type": "bool",
+      "type": "string",
       "key": "clearRoles",
       "title": "Clear Button: Remove Roles (@mentions)",
       "description": "When the clear button is clicked, remove @role mentions from the task.",
+      "choices": ["true", "false"],
       "default": "true"
     },
     {
-      "type": "bool",
+      "type": "string",
       "key": "clearTags",
       "title": "Clear Button: Remove Tags (#tags)",
       "description": "When the clear button is clicked, remove #tags from the task.",
+      "choices": ["true", "false"],
       "default": "false"
     },
     {
-      "type": "bool",
+      "type": "string",
       "key": "clearDates",
       "title": "Clear Button: Remove Dates (>dates)",
       "description": "When the clear button is clicked, remove >date scheduling from the task.",
+      "choices": ["true", "false"],
       "default": "false"
     },
     {

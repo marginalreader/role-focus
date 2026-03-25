@@ -189,6 +189,7 @@ async function buildAndShowPanel(opts = {}) {
   const clearRoles = settings.clearRoles === true || settings.clearRoles === 'true'
   const clearTags  = settings.clearTags  === true || settings.clearTags  === 'true'
   const clearDates = settings.clearDates === true || settings.clearDates === 'true'
+  const hideTags   = Array.isArray(settings.hideTags) ? settings.hideTags : (typeof settings.hideTags === 'string' ? settings.hideTags.split(',').map(s => s.trim()).filter(Boolean) : ['waiting'])
 
   console.log('Step 1: raw settings = ' + JSON.stringify(settings))
   console.log('Step 1: parsed clearRoles=' + clearRoles + ' clearTags=' + clearTags + ' clearDates=' + clearDates + ' overdueColor=' + overdueColor)
@@ -239,6 +240,7 @@ async function buildAndShowPanel(opts = {}) {
     clearRoles,
     clearTags,
     clearDates,
+    hideTags,
     roleCounts,
   }
   console.log('Step 6: initialData ready, building HTML')
@@ -824,6 +826,8 @@ async function buildAndShowPanel(opts = {}) {
       clearDates: false,
       roleCounts: {},      // { folderName: count }
       inboxLoaded: false,
+      hideTags: [],        // tags to hide when toggle is active
+      hideTagsActive: false,
     }
 
     // ==========================================================
@@ -880,6 +884,8 @@ async function buildAndShowPanel(opts = {}) {
       state.clearDates           = data.clearDates          === true
       state.roleCounts           = data.roleCounts          || {}
       state.inboxLoaded          = data.inboxLoaded         === true
+      state.hideTags             = data.hideTags            || []
+      state.hideTagsActive       = false
       render()
     }
 
@@ -937,6 +943,7 @@ async function buildAndShowPanel(opts = {}) {
         <div class="filter-bar">
           <input class="filter-input" id="filter-input" type="text" placeholder="Filter tasks…" value="\${esc(state.filterText)}">
           <button class="sort-btn\${state.sortMode !== 'none' ? ' active' : ''}" id="sort-btn">\${sortLabel}</button>
+          \${state.hideTags.length ? \`<button class="sort-btn\${state.hideTagsActive ? ' active' : ''}" id="hide-tags-btn">Hide #</button>\` : ''}
         </div>
         <div class="task-list" id="task-list">
           \${filtered.length
@@ -971,6 +978,7 @@ async function buildAndShowPanel(opts = {}) {
         </div>
         <div class="filter-bar">
           <input class="filter-input" id="filter-input" type="text" placeholder="Filter tasks…" value="\${esc(state.filterText)}">
+          \${state.hideTags.length ? \`<button class="sort-btn\${state.hideTagsActive ? ' active' : ''}" id="hide-tags-btn">Hide #</button>\` : ''}
         </div>
         <div class="task-list" id="task-list">
           \${taskListHtml}
@@ -1047,11 +1055,11 @@ async function buildAndShowPanel(opts = {}) {
 
     function isOverdue(content) {
       const date = extractScheduledDate(content)
-      console.log('isOverdue check: content="' + content + '" date=' + date + ' overdue=' + (date ? date < new Date() : false))
+      console.log('isOverdue check: content="' + content + '" date=' + date + ' overdue=' + (date ? date <= new Date() : false))
       if (!date) return false
       const today = new Date()
-      today.setHours(0, 0, 0, 0)
-      return date < today
+      today.setHours(23, 59, 59, 999)
+      return date <= today
     }
 
     function clearTaskData(content, clearRoles, clearTags, clearDates) {
@@ -1071,6 +1079,13 @@ async function buildAndShowPanel(opts = {}) {
       if (state.filterText) {
         const q = state.filterText.toLowerCase()
         result = result.filter(t => t.taskContent && t.taskContent.toLowerCase().includes(q))
+      }
+      if (state.hideTagsActive && state.hideTags.length > 0) {
+        const tags = state.hideTags.map(t => t.startsWith('#') ? t.toLowerCase() : '#' + t.toLowerCase())
+        result = result.filter(task => {
+          const content = (task.rawContent || task.taskContent || '').toLowerCase()
+          return !tags.some(tag => content.includes(tag))
+        })
       }
       if (state.sortMode !== 'none') {
         result = result.slice().sort((a, b) => {
@@ -1134,6 +1149,15 @@ async function buildAndShowPanel(opts = {}) {
           const prev = state.sortMode
           state.sortMode = state.sortMode === 'none' ? 'asc' : state.sortMode === 'asc' ? 'desc' : 'none'
           console.log('sort toggled: ' + prev + ' → ' + state.sortMode)
+          render()
+        })
+      }
+
+      // Hide tags toggle
+      const hideTagsBtn = document.getElementById('hide-tags-btn')
+      if (hideTagsBtn) {
+        hideTagsBtn.addEventListener('click', () => {
+          state.hideTagsActive = !state.hideTagsActive
           render()
         })
       }
@@ -1492,13 +1516,33 @@ async function openInboxTriage() {
 //   window.webkit.messageHandlers.jsBridge.postMessage({ functionName, parameter })
 // NotePlan routes the call to the matching exported function, passing `parameter` as the argument.
 
+function formatDoneTimestamp() {
+  const now = new Date()
+  const year  = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day   = String(now.getDate()).padStart(2, '0')
+  let hours   = now.getHours()
+  const mins  = String(now.getMinutes()).padStart(2, '0')
+  const ampm  = hours >= 12 ? 'PM' : 'AM'
+  hours = hours % 12 || 12
+  const hStr  = String(hours).padStart(2, '0')
+  return `@done(${year}-${month}-${day} ${hStr}:${mins} ${ampm})`
+}
+
 async function handleMarkTaskDone(paramsStr) {
   const { noteRef, lineIndex } = JSON.parse(paramsStr)
   const note = getNoteByRef(noteRef)
   if (!note) return
   const paragraph = note.paragraphs.find(p => p.lineIndex === lineIndex)
   if (!paragraph) return
+
+  const settings = DataStore.settings || {}
+  const shouldAppend = settings.appendCompletionDate === true || settings.appendCompletionDate === 'true'
+
   paragraph.type = 'done'
+  if (shouldAppend) {
+    paragraph.content = paragraph.content.trimEnd() + ' ' + formatDoneTimestamp()
+  }
   note.updateParagraph(paragraph)
 }
 

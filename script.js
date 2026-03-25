@@ -58,7 +58,7 @@ function tasksWithSubContent(allParagraphs, tasks) {
         }
       }
     }
-    return { taskContent: task.content, taskType: task.type, lineIndex: task.lineIndex, indents: task.indents || 0, subContent }
+    return { taskContent: task.content, rawContent: task.content, taskType: task.type, lineIndex: task.lineIndex, indents: task.indents || 0, subContent }
   })
 }
 
@@ -215,10 +215,10 @@ async function buildAndShowPanel(opts = {}) {
   const roleTasks = currentRole ? getTasksForRole(currentRole, noteCache) : []
   console.log('Step 4: role tasks fetched, count=' + roleTasks.length)
 
-  // Scan ALL roles for counts now — fast because noteCache is already filtered to Roles folder
+  // Scan ALL roles for counts, keyed by displayName for pill lookup
   const roleCounts = {}
   roles.forEach(role => {
-    roleCounts[role.folderName] = role.folderName === currentRole
+    roleCounts[role.displayName] = role.folderName === currentRole
       ? roleTasks.length
       : getTasksForRole(role.folderName, noteCache).length
   })
@@ -847,7 +847,9 @@ async function buildAndShowPanel(opts = {}) {
       if (data.type === 'roleData') {
         state.currentRole = data.roleName
         state.roleTasks   = data.tasks || []
-        state.roleCounts[data.roleName] = (data.tasks || []).length
+        // Update count badge — roleCounts is keyed by displayName
+        const refreshedRole = state.roles.find(r => r.folderName === data.roleName)
+        if (refreshedRole) state.roleCounts[refreshedRole.displayName] = (data.tasks || []).length
         state.filterText  = ''
         render()
       } else if (data.type === 'inboxData') {
@@ -914,7 +916,7 @@ async function buildAndShowPanel(opts = {}) {
         pillsHtml = \`<span class="collapsed-role-label">\${esc(currentDisplayName)}</span>\`
       } else {
         pillsHtml = state.roles.map(r => {
-          const count = state.roleCounts[r.folderName] || 0
+          const count = state.roleCounts[r.displayName] || 0
           const isActive = r.folderName === state.currentRole
           const badgeStyle = count === 0 ? 'opacity:0.45' : ''
           return \`<button class="role-pill \${isActive ? 'active' : ''}" data-role="\${esc(r.folderName)}">
@@ -978,10 +980,10 @@ async function buildAndShowPanel(opts = {}) {
     // ---------- Task row ----------
 
     function buildTaskRow(taskData, index, mode) {
-      const { taskContent, lineIndex, subContent = [], note, noteName } = taskData
+      const { taskContent, rawContent, lineIndex, subContent = [], note, noteName } = taskData
       const hasSubContent = subContent.length > 0
       const expanded      = state.showSubContentByDefault
-      const overdue       = isOverdue(taskContent || '')
+      const overdue       = isOverdue(rawContent || taskContent || '')
 
       // Encode noteRef as a data attribute (single-quoted JSON, apostrophes escaped)
       const noteAttr = JSON.stringify(note).replace(/'/g, '&#39;')
@@ -1058,7 +1060,7 @@ async function buildAndShowPanel(opts = {}) {
     function filteredAndSortedTasks(tasks) {
       console.log('sort mode: ' + state.sortMode + ' tasks: ' + tasks.length)
       if (state.sortMode !== 'none') {
-        tasks.forEach(t => console.log('  task date: ' + extractScheduledDate(t.taskContent) + ' rawContent: "' + (t.taskContent || '') + '"'))
+        tasks.forEach(t => console.log('  task date: ' + extractScheduledDate(t.rawContent || t.taskContent) + ' rawContent: "' + (t.rawContent || t.taskContent || '') + '"'))
       }
       let result = tasks
       if (state.filterText) {
@@ -1067,8 +1069,8 @@ async function buildAndShowPanel(opts = {}) {
       }
       if (state.sortMode !== 'none') {
         result = result.slice().sort((a, b) => {
-          const da = extractScheduledDate(a.taskContent || '')
-          const db = extractScheduledDate(b.taskContent || '')
+          const da = extractScheduledDate(a.rawContent || a.taskContent || '')
+          const db = extractScheduledDate(b.rawContent || b.taskContent || '')
           if (!da && !db) return 0
           if (!da) return 1
           if (!db) return -1
@@ -1252,7 +1254,7 @@ async function buildAndShowPanel(opts = {}) {
             // Read raw content from state (NOT from DOM — DOM has >dates stripped by displayContent)
             const taskList = state.activeTab === 'role-focus' ? state.roleTasks : state.inboxTasks
             const taskData = taskList.find(t => t.lineIndex === lineIndex && t.note && t.note.filename === noteRef.filename)
-            const rawContent = taskData ? taskData.taskContent : ''
+            const rawContent = taskData ? (taskData.rawContent || taskData.taskContent) : ''
             console.log('clear clicked: rawContent="' + rawContent + '" clearRoles=' + state.clearRoles + ' clearTags=' + state.clearTags + ' clearDates=' + state.clearDates)
             const cleaned = clearTaskData(rawContent, state.clearRoles, state.clearTags, state.clearDates)
             console.log('clear result: cleaned="' + cleaned + '" changed=' + (cleaned !== rawContent))

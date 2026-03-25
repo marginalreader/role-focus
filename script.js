@@ -1,0 +1,1325 @@
+// ===========================================================
+// Role Focus Plugin — script.js
+// ===========================================================
+
+const PANEL_WINDOW_ID = 'role-focus'
+
+// --------------- ROLES FROM FOLDERS ---------------
+
+function getRolesParentFolder() {
+  const settings = DataStore.settings || {}
+  return (settings.rolesFolder || 'Roles').trim()
+}
+
+function getRolesFromFolders() {
+  const parent = getRolesParentFolder()
+  const prefix = parent + '/'
+  const folders = DataStore.folders || []
+  // Keep only direct children of the parent folder (no further nesting)
+  return folders
+    .filter(f => f.startsWith(prefix) && !f.slice(prefix.length).includes('/'))
+    .map(f => f.slice(prefix.length))
+}
+
+// --------------- DATE HELPERS ---------------
+
+function isWithinDays(noteDate, days) {
+  if (!noteDate) return false
+  const date = noteDate instanceof Date ? noteDate : new Date(noteDate)
+  if (isNaN(date.getTime())) return false
+  const cutoff = new Date()
+  cutoff.setDate(cutoff.getDate() - days)
+  return date >= cutoff
+}
+
+// --------------- SUB-CONTENT CAPTURE ---------------
+
+function tasksWithSubContent(allParagraphs, tasks) {
+  return tasks.map(task => {
+    const taskIndex = allParagraphs.findIndex(p => p.lineIndex === task.lineIndex)
+    const subContent = []
+    if (taskIndex !== -1) {
+      let i = taskIndex + 1
+      while (i < allParagraphs.length) {
+        const p = allParagraphs[i]
+        if (p.indents > task.indents) {
+          subContent.push({ content: p.content, type: p.type, indents: p.indents })
+          i++
+        } else {
+          break
+        }
+      }
+    }
+    return { taskContent: task.content, taskType: task.type, lineIndex: task.lineIndex, indents: task.indents || 0, subContent }
+  })
+}
+
+// --------------- NOTE SERIALIZATION ---------------
+
+function serializeNote(note) {
+  return {
+    filename: note.filename,
+    type: note.type || 'Notes', // 'Notes' | 'Calendar'
+  }
+}
+
+function getNoteByRef(noteRef) {
+  const { filename, type } = noteRef
+  if (type === 'Calendar') {
+    return (DataStore.calendarNotes || []).find(n => n.filename === filename) || null
+  }
+  return (DataStore.projectNotes || []).find(n => n.filename === filename) || null
+}
+
+// --------------- DATA QUERIES ---------------
+
+function isNonEmptyTask(content) {
+  if (!content) return false
+  const trimmed = content.trim()
+  // Reject blank, lone punctuation, or pure-whitespace strings
+  return trimmed.length > 0 && /\w/.test(trimmed)
+}
+
+async function getTasksForRole(roleName) {
+  const folderTasks = []
+  const mentionTasks = []
+  // Normalise the mention to match how @mention is appended (spaces stripped)
+  const mentionPattern = `@${roleName.toLowerCase().replace(/\s+/g, '')}`
+  // Full vault path for this role, e.g. "Roles/Husband/"
+  const roleFolderPrefix = `${getRolesParentFolder()}/${roleName}/`
+
+  // Source 1: all notes inside the role folder
+  const roleNotes = (DataStore.projectNotes || []).filter(n =>
+    n.filename.startsWith(roleFolderPrefix)
+  )
+  for (const note of roleNotes) {
+    const tasks = note.paragraphs.filter(p => p.type === 'open' && isNonEmptyTask(p.content))
+    if (tasks.length === 0) continue
+    const withSub = tasksWithSubContent(note.paragraphs, tasks)
+    const noteRef = serializeNote(note)
+    folderTasks.push(...withSub.map(t => ({
+      ...t,
+      note: noteRef,
+      noteName: note.title || note.filename,
+    })))
+  }
+
+  // Source 2: any note (project or calendar) containing @rolename, outside the role folder
+  const allNotes = [...(DataStore.projectNotes || []), ...(DataStore.calendarNotes || [])]
+  for (const note of allNotes) {
+    if (note.filename.startsWith(roleFolderPrefix)) continue
+    const tasks = note.paragraphs.filter(p =>
+      p.type === 'open' && isNonEmptyTask(p.content) && p.content.toLowerCase().includes(mentionPattern)
+    )
+    if (tasks.length === 0) continue
+    const withSub = tasksWithSubContent(note.paragraphs, tasks)
+    const noteRef = serializeNote(note)
+    const noteName = note.type === 'Calendar'
+      ? (note.date ? note.date.toISOString().split('T')[0] : note.filename)
+      : (note.title || note.filename)
+    mentionTasks.push(...withSub.map(t => ({
+      ...t,
+      note: noteRef,
+      noteName,
+    })))
+  }
+
+  // Deduplicate by filename + lineIndex
+  const seen = new Set()
+  return [...folderTasks, ...mentionTasks].filter(t => {
+    const key = `${t.note.filename}::${t.lineIndex}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+async function getUnassignedTasks(lookback = 30) {
+  const roles = getRolesFromFolders()
+  const mentionPatterns = roles.map(r => `@${r.toLowerCase().replace(/\s+/g, '')}`)
+
+  let calendarNotes = DataStore.calendarNotes || []
+  if (lookback > 0) {
+    calendarNotes = calendarNotes.filter(n => n.date && isWithinDays(n.date, lookback))
+  }
+
+  const result = []
+  for (const note of calendarNotes) {
+    const tasks = note.paragraphs.filter(p => {
+      if (p.type !== 'open') return false
+      if (!isNonEmptyTask(p.content)) return false
+      const content = p.content.toLowerCase()
+      return !mentionPatterns.some(pattern => content.includes(pattern))
+    })
+    if (tasks.length === 0) continue
+
+    const withSub = tasksWithSubContent(note.paragraphs, tasks)
+    const dateStr = note.date ? note.date.toISOString().split('T')[0] : note.filename
+    const noteRef = serializeNote(note)
+    result.push(...withSub.map(t => ({
+      ...t,
+      note: noteRef,
+      noteName: dateStr,
+    })))
+  }
+  return result
+}
+
+// --------------- BUILD & SHOW PANEL ---------------
+
+async function buildAndShowPanel(opts = {}) {
+  const initialTab    = opts.initialTab  || 'role-focus'
+  const forcedRole    = opts.currentRole || null
+  const forcedLookback = opts.lookback   !== undefined ? opts.lookback : null
+
+  const settings = DataStore.settings || {}
+  const showSubContentByDefault = settings.showSubContentByDefault === true
+  const defaultLookback = settings.defaultLookbackDays !== undefined
+    ? Number(settings.defaultLookbackDays)
+    : 30
+  const lookback = forcedLookback !== null ? forcedLookback : defaultLookback
+
+  const roles = getRolesFromFolders()
+  const currentRole = forcedRole || roles[0] || null
+
+  let roleTasks = []
+  if (currentRole) {
+    roleTasks = await getTasksForRole(currentRole)
+  }
+
+  const inboxTasks = await getUnassignedTasks(lookback)
+
+  const initialData = {
+    roles,
+    initialTab,
+    currentRole,
+    roleTasks,
+    inboxTasks,
+    lookback,
+    showSubContentByDefault,
+  }
+  console.log('buildAndShowPanel: tab=' + initialTab + ' role=' + currentRole + ' tasks=' + roleTasks.length)
+
+  // Panel HTML inlined — avoids file loading issues in NotePlan
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Role Focus</title>
+  <!-- window.INITIAL_DATA is injected here by script.js before the panel is shown -->
+  <style>
+    /* --------------------------------------------------------
+       TOKENS
+    -------------------------------------------------------- */
+    :root {
+      --bg:              #ffffff;
+      --bg-secondary:    #f5f5f7;
+      --bg-hover:        #ebebed;
+      --text:            #1a1a1a;
+      --text-secondary:  #888888;
+      --text-placeholder:#aaaaaa;
+      --border:          #e0e0e0;
+      --accent:          #007AFF;
+      --pill-bg:         #e8e8ea;
+      --pill-active-bg:  #007AFF;
+      --pill-active-text:#ffffff;
+      --tag-bg:          #eef4ff;
+      --checkbox-border: #c8c8cc;
+      --sub-bg:          #f9f9fb;
+      --row-min-height:  44px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg:              #1c1c1e;
+        --bg-secondary:    #2c2c2e;
+        --bg-hover:        #3a3a3c;
+        --text:            #f2f2f7;
+        --text-secondary:  #8e8e93;
+        --text-placeholder:#636366;
+        --border:          #38383a;
+        --accent:          #0a84ff;
+        --pill-bg:         #3a3a3c;
+        --pill-active-bg:  #0a84ff;
+        --pill-active-text:#ffffff;
+        --tag-bg:          #1c2d4a;
+        --checkbox-border: #48484a;
+        --sub-bg:          #232325;
+      }
+    }
+
+    /* --------------------------------------------------------
+       RESET
+    -------------------------------------------------------- */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* --------------------------------------------------------
+       BASE
+    -------------------------------------------------------- */
+    html, body {
+      height: 100%;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.4;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* --------------------------------------------------------
+       TAB BAR
+    -------------------------------------------------------- */
+    .tab-bar {
+      display: flex;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+      flex-shrink: 0;
+    }
+
+    .tab-btn {
+      flex: 1;
+      padding: 14px 16px;
+      border: none;
+      background: none;
+      color: var(--text-secondary);
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      transition: color 0.12s, border-color 0.12s;
+      min-height: var(--row-min-height);
+    }
+
+    .tab-btn.active {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+    }
+
+    /* --------------------------------------------------------
+       TAB CONTENT
+    -------------------------------------------------------- */
+    .tab-content {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* --------------------------------------------------------
+       ROLE PILLS
+    -------------------------------------------------------- */
+    .role-pills {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .role-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 6px 14px;
+      border-radius: 100px;
+      background: var(--pill-bg);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      border: none;
+      min-height: 32px;
+      transition: background 0.12s, color 0.12s;
+    }
+
+    .role-pill.active {
+      background: var(--pill-active-bg);
+      color: var(--pill-active-text);
+    }
+
+    /* --------------------------------------------------------
+       CONTROLS (lookback toggle row)
+    -------------------------------------------------------- */
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .lookback-toggle {
+      display: flex;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .lookback-btn {
+      padding: 7px 16px;
+      border: none;
+      background: var(--bg-secondary);
+      color: var(--text-secondary);
+      font-size: 13px;
+      cursor: pointer;
+      min-height: 36px;
+      transition: background 0.12s, color 0.12s;
+    }
+
+    .lookback-btn + .lookback-btn {
+      border-left: 1px solid var(--border);
+    }
+
+    .lookback-btn.active {
+      background: var(--accent);
+      color: #fff;
+    }
+
+    /* --------------------------------------------------------
+       FILTER BAR
+    -------------------------------------------------------- */
+    .filter-bar {
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .filter-input {
+      width: 100%;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg-secondary);
+      color: var(--text);
+      font-size: 13px;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.12s;
+    }
+
+    .filter-input::placeholder { color: var(--text-placeholder); }
+    .filter-input:focus         { border-color: var(--accent); }
+
+    /* --------------------------------------------------------
+       TASK LIST
+    -------------------------------------------------------- */
+    .task-list {
+      flex: 1;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    /* --------------------------------------------------------
+       TASK ROW
+    -------------------------------------------------------- */
+    .task-row {
+      display: flex;
+      flex-direction: column;
+      border-bottom: 1px solid var(--border);
+      transition: opacity 0.25s;
+    }
+
+    .task-row:last-child { border-bottom: none; }
+
+    .task-row.fading {
+      opacity: 0;
+    }
+
+    .task-main {
+      display: flex;
+      align-items: flex-start;
+      padding: 10px 16px;
+      gap: 10px;
+      min-height: var(--row-min-height);
+    }
+
+    .task-main:hover { background: var(--bg-hover); }
+
+    /* Checkbox */
+    .task-checkbox {
+      width: 20px;
+      height: 20px;
+      min-width: 20px;
+      border: 2px solid var(--checkbox-border);
+      border-radius: 50%;
+      cursor: pointer;
+      margin-top: 2px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: border-color 0.12s, background 0.12s;
+    }
+
+    .task-checkbox:hover { border-color: var(--accent); }
+
+    .task-checkbox.done {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .task-checkbox.done::after {
+      content: '';
+      display: block;
+      width: 5px;
+      height: 9px;
+      border: 2px solid #fff;
+      border-top: none;
+      border-left: none;
+      transform: rotate(45deg) translateY(-1px);
+    }
+
+    /* Task body */
+    .task-body {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .task-text {
+      color: var(--text);
+      word-break: break-word;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .task-row.task-done .task-text {
+      text-decoration: line-through;
+      color: var(--text-secondary);
+    }
+
+    .task-text-edit {
+      width: 100%;
+      background: var(--bg-secondary);
+      border: 1px solid var(--accent);
+      border-radius: 4px;
+      color: var(--text);
+      font-size: 14px;
+      font-family: inherit;
+      padding: 2px 6px;
+      outline: none;
+      line-height: 1.4;
+    }
+
+    .task-meta {
+      font-size: 11px;
+      color: var(--text-secondary);
+      margin-top: 3px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Task action buttons */
+    .task-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .expand-btn, .expand-spacer {
+      flex-shrink: 0;
+      width: 20px;
+      height: 20px;
+    }
+    .expand-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      color: var(--text-secondary);
+      opacity: 0.5;
+      border-radius: 4px;
+      border: none;
+      background: none;
+      font-size: 10px;
+      transition: transform 0.15s, color 0.12s, opacity 0.12s;
+      line-height: 1;
+      padding: 0;
+    }
+    .expand-spacer { display: inline-block; }
+
+    .expand-btn.open { transform: rotate(90deg); }
+    .expand-btn:hover { color: var(--text); opacity: 0.8; }
+
+    .action-btn {
+      font-size: 12px;
+      color: var(--accent);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: none;
+      padding: 4px 9px;
+      cursor: pointer;
+      white-space: nowrap;
+      min-height: 28px;
+      font-family: inherit;
+      transition: background 0.12s;
+    }
+
+    .action-btn:hover { background: var(--tag-bg); }
+
+    /* --------------------------------------------------------
+       INLINE INPUTS (tag entry, role assign)
+    -------------------------------------------------------- */
+    .inline-input-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 16px 8px 46px;
+      background: var(--sub-bg);
+      border-top: 1px solid var(--border);
+    }
+
+    .inline-input {
+      flex: 1;
+      max-width: 220px;
+      padding: 5px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 13px;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.12s;
+    }
+
+    .inline-input:focus { border-color: var(--accent); }
+
+    .inline-confirm {
+      padding: 5px 11px;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      font-size: 13px;
+      font-family: inherit;
+      cursor: pointer;
+      min-height: 30px;
+    }
+
+    .inline-cancel {
+      padding: 5px 10px;
+      background: none;
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 13px;
+      font-family: inherit;
+      cursor: pointer;
+      min-height: 30px;
+    }
+
+    /* --------------------------------------------------------
+       SUB-CONTENT
+    -------------------------------------------------------- */
+    .sub-content {
+      display: none;
+      padding: 6px 16px 8px 46px;
+      background: var(--sub-bg);
+      border-top: 1px solid var(--border);
+    }
+
+    .sub-content.visible { display: block; }
+
+    .sub-item {
+      font-size: 13px;
+      color: var(--text-secondary);
+      line-height: 1.5;
+      padding: 2px 0;
+    }
+
+    .sub-item-quote {
+      border-left: 3px solid var(--border);
+      padding-left: 8px;
+      font-style: italic;
+    }
+
+    /* --------------------------------------------------------
+       EMPTY STATE
+    -------------------------------------------------------- */
+    .empty-state {
+      padding: 56px 24px;
+      text-align: center;
+    }
+
+    .empty-state-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 8px;
+    }
+
+    .empty-state-body {
+      font-size: 13px;
+      color: var(--text-secondary);
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <div id="app" style="display:contents"></div>
+
+  <script>
+    // ==========================================================
+    // STATE
+    // ==========================================================
+    const state = {
+      activeTab: 'role-focus',
+      roles: [],
+      currentRole: null,
+      roleTasks: [],
+      inboxTasks: [],
+      lookback: 30,
+      filterText: '',
+      showSubContentByDefault: false,
+    }
+
+    // ==========================================================
+    // PLUGIN COMMUNICATION
+    // ==========================================================
+    function sendToPlugin(functionName, params) {
+      console.log('sendToPlugin: ' + functionName)
+      const argsJson = JSON.stringify(JSON.stringify({functionName, params}))
+      const code = '(async function() { try {' +
+        'await DataStore.invokePluginCommandByName("roleHTMLMessage", "user.role-focus", [' + argsJson + ']);' +
+        '} catch(e) { console.log("IIFE error: " + e.message); } })()'
+      window.webkit.messageHandlers.jsBridge.postMessage({
+        code: code,
+        onHandle: '',
+        id: '1'
+      })
+    }
+
+    window.onPluginMessage = function(data) {
+      console.log('onPluginMessage: type=' + (data && data.type))
+      if (!data || !data.type) return
+      if (data.type === 'roleData') {
+        state.currentRole = data.roleName
+        state.roleTasks   = data.tasks || []
+        state.filterText  = ''
+        render()
+      } else if (data.type === 'inboxData') {
+        state.inboxTasks = data.tasks || []
+        state.lookback   = data.lookback
+        state.filterText = ''
+        render()
+      }
+    }
+
+    // ==========================================================
+    // INIT
+    // ==========================================================
+    function init() {
+      const data = window.INITIAL_DATA || {}
+      state.roles                = data.roles               || []
+      state.activeTab            = data.initialTab          || 'role-focus'
+      state.currentRole          = data.currentRole         || (state.roles[0] || null)
+      state.roleTasks            = data.roleTasks           || []
+      state.inboxTasks           = data.inboxTasks          || []
+      state.lookback             = data.lookback            !== undefined ? data.lookback : 30
+      state.showSubContentByDefault = data.showSubContentByDefault || false
+      render()
+    }
+
+    // ==========================================================
+    // RENDER
+    // ==========================================================
+    function render() {
+      const app = document.getElementById('app')
+      app.innerHTML = buildAppHTML()
+      attachListeners()
+    }
+
+    function buildAppHTML() {
+      return \`
+        <div class="tab-bar">
+          <button class="tab-btn \${state.activeTab === 'role-focus'    ? 'active' : ''}" data-tab="role-focus">Role Focus</button>
+          <button class="tab-btn \${state.activeTab === 'inbox-triage'  ? 'active' : ''}" data-tab="inbox-triage">Missing Roles</button>
+        </div>
+        <div class="tab-content">
+          \${state.activeTab === 'role-focus' ? buildRoleFocusTab() : buildInboxTab()}
+        </div>
+      \`
+    }
+
+    // ---------- Role Focus tab ----------
+
+    function buildRoleFocusTab() {
+      const pills = state.roles.length
+        ? state.roles.map(r =>
+            \`<button class="role-pill \${r === state.currentRole ? 'active' : ''}" data-role="\${esc(r)}">\${esc(r)}</button>\`
+          ).join('')
+        : \`<span style="color:var(--text-secondary);font-size:13px">No folders found. Create a top-level folder in NotePlan to define a role.</span>\`
+
+      const filtered = filteredTasks(state.roleTasks)
+
+      return \`
+        <div class="role-pills">\${pills}</div>
+        <div class="filter-bar">
+          <input class="filter-input" id="filter-input" type="text" placeholder="Filter tasks…" value="\${esc(state.filterText)}">
+        </div>
+        <div class="task-list" id="task-list">
+          \${filtered.length
+            ? filtered.map((t, i) => buildTaskRow(t, i, 'role')).join('')
+            : buildEmptyState(
+                state.currentRole ? 'No open tasks' : 'No role selected',
+                state.currentRole
+                  ? \`No open tasks found for \${state.currentRole}.\`
+                  : 'Select a role above to see its tasks.'
+              )}
+        </div>
+      \`
+    }
+
+    // ---------- Missing Roles tab ----------
+
+    function buildInboxTab() {
+      const filtered = filteredTasks(state.inboxTasks)
+
+      return \`
+        <div class="controls">
+          <div class="lookback-toggle">
+            <button class="lookback-btn \${state.lookback === 30 ? 'active' : ''}" data-lookback="30">30 Days</button>
+            <button class="lookback-btn \${state.lookback === 0  ? 'active' : ''}" data-lookback="0">All Time</button>
+          </div>
+        </div>
+        <div class="filter-bar">
+          <input class="filter-input" id="filter-input" type="text" placeholder="Filter tasks…" value="\${esc(state.filterText)}">
+        </div>
+        <div class="task-list" id="task-list">
+          \${filtered.length
+            ? filtered.map((t, i) => buildTaskRow(t, i, 'inbox')).join('')
+            : buildEmptyState('No unassigned tasks', 'All tasks in the selected range have a role assigned.')}
+        </div>
+      \`
+    }
+
+    // ---------- Task row ----------
+
+    function buildTaskRow(taskData, index, mode) {
+      const { taskContent, lineIndex, subContent = [], note, noteName } = taskData
+      const hasSubContent = subContent.length > 0
+      const expanded      = state.showSubContentByDefault
+
+      // Encode noteRef as a data attribute (single-quoted JSON, apostrophes escaped)
+      const noteAttr = JSON.stringify(note).replace(/'/g, '&#39;')
+
+      return \`
+        <div class="task-row" data-index="\${index}" data-line="\${lineIndex}" data-note='\${noteAttr}'>
+          <div class="task-main">
+            <div class="task-checkbox" title="Mark complete"></div>
+            \${hasSubContent
+              ? \`<button class="expand-btn \${expanded ? 'open' : ''}" title="\${expanded ? 'Collapse' : 'Expand'} notes">&#9654;</button>\`
+              : \`<span class="expand-spacer"></span>\`}
+            <div class="task-body">
+              <div class="task-text" title="Click to open · Double-click to edit">\${esc(displayContent(taskContent))}</div>
+              <div class="task-meta">\${esc(noteName || '')}</div>
+            </div>
+            <div class="task-actions">
+              \${mode === 'role'
+                ? \`<button class="action-btn" data-action="show-tag">+ tag</button>\`
+                : \`<button class="action-btn" data-action="show-assign">Assign Role</button>\`}
+            </div>
+          </div>
+          \${hasSubContent ? \`
+            <div class="sub-content \${expanded ? 'visible' : ''}">
+              \${subContent.map(s => buildSubItem(s)).join('')}
+            </div>\` : ''}
+        </div>
+      \`
+    }
+
+    function buildSubItem(sub) {
+      const isQuote = sub.content.startsWith('> ')
+      const text    = isQuote ? sub.content.slice(2) : sub.content
+      return \`<div class="sub-item \${isQuote ? 'sub-item-quote' : ''}">\${esc(text)}</div>\`
+    }
+
+    function buildEmptyState(title, body) {
+      return \`
+        <div class="empty-state">
+          <div class="empty-state-title">\${esc(title)}</div>
+          <div class="empty-state-body">\${esc(body)}</div>
+        </div>\`
+    }
+
+    // Strip NotePlan date-forwarding markers (>tomorrow, >2026-03-24, etc.) from display text.
+    // Does NOT affect the content written back to NotePlan.
+    function displayContent(content) {
+      return content.replace(/\s*>[\w-]+/g, '').trim()
+    }
+
+    function filteredTasks(tasks) {
+      if (!state.filterText) return tasks
+      const q = state.filterText.toLowerCase()
+      return tasks.filter(t => t.taskContent && t.taskContent.toLowerCase().includes(q))
+    }
+
+    // ==========================================================
+    // EVENT LISTENERS
+    // ==========================================================
+    function attachListeners() {
+      // Tab buttons
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.activeTab  = btn.dataset.tab
+          state.filterText = ''
+          render()
+        })
+      })
+
+      // Role pills
+      document.querySelectorAll('.role-pill').forEach(pill => {
+        pill.addEventListener('click', () => {
+          const role = pill.dataset.role
+          if (role === state.currentRole) return
+          state.currentRole = role
+          // Update active pill immediately for feel
+          document.querySelectorAll('.role-pill').forEach(p =>
+            p.classList.toggle('active', p.dataset.role === role)
+          )
+          sendToPlugin('handleRefreshRole', { roleName: role })
+        })
+      })
+
+      // Lookback buttons
+      document.querySelectorAll('.lookback-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const lb = Number(btn.dataset.lookback)
+          if (lb === state.lookback) return
+          sendToPlugin('handleRefreshInbox', { lookback: lb })
+        })
+      })
+
+      // Filter input — live filter without plugin round-trip
+      const filterEl = document.getElementById('filter-input')
+      if (filterEl) {
+        filterEl.addEventListener('input', e => {
+          state.filterText = e.target.value
+          rerenderTaskList()
+        })
+      }
+
+      attachTaskListeners()
+    }
+
+    // Re-render only the task list portion (keeps filter input focused)
+    function rerenderTaskList() {
+      const taskList = document.getElementById('task-list')
+      if (!taskList) return
+      const mode   = state.activeTab === 'role-focus' ? 'role' : 'inbox'
+      const tasks  = state.activeTab === 'role-focus' ? state.roleTasks : state.inboxTasks
+      const filtered = filteredTasks(tasks)
+      taskList.innerHTML = filtered.length
+        ? filtered.map((t, i) => buildTaskRow(t, i, mode)).join('')
+        : buildEmptyState('No results', 'No tasks match your filter.')
+      attachTaskListeners()
+    }
+
+    function attachTaskListeners() {
+      document.querySelectorAll('.task-row').forEach(row => {
+        const noteRef   = JSON.parse(row.dataset.note || '{}')
+        const lineIndex = Number(row.dataset.line)
+
+        // Checkbox
+        const checkbox = row.querySelector('.task-checkbox')
+        if (checkbox) {
+          checkbox.addEventListener('click', e => {
+            e.stopPropagation()
+            checkbox.classList.add('done')
+            row.classList.add('task-done', 'fading')
+            sendToPlugin('handleMarkTaskDone', { noteRef, lineIndex })
+            setTimeout(() => row.remove(), 280)
+          })
+        }
+
+        // Task text
+        const taskText = row.querySelector('.task-text')
+        if (taskText) {
+          let clickTimer = null
+          taskText.addEventListener('click', e => {
+            e.stopPropagation()
+            // Delay single-click so double-click can cancel it
+            clickTimer = setTimeout(() => {
+              sendToPlugin('handleOpenNote', { noteRef, lineIndex })
+            }, 220)
+          })
+          taskText.addEventListener('dblclick', e => {
+            e.stopPropagation()
+            clearTimeout(clickTimer)
+            startInlineEdit(row, taskText, noteRef, lineIndex)
+          })
+        }
+
+        // Expand / collapse sub-content
+        const expandBtn = row.querySelector('.expand-btn')
+        if (expandBtn) {
+          expandBtn.addEventListener('click', e => {
+            e.stopPropagation()
+            e.preventDefault()
+            console.log('expand-btn clicked, row index=' + row.dataset.index)
+            const sub = row.querySelector('.sub-content')
+            console.log('sub-content found:', !!sub)
+            if (sub) {
+              const nowVisible = sub.classList.toggle('visible')
+              expandBtn.classList.toggle('open', nowVisible)
+              expandBtn.title = nowVisible ? 'Collapse notes' : 'Expand notes'
+            }
+          })
+        }
+
+        // Add tag
+        const tagBtn = row.querySelector('[data-action="show-tag"]')
+        if (tagBtn) {
+          tagBtn.addEventListener('click', e => {
+            e.stopPropagation()
+            showTagInput(row, noteRef, lineIndex)
+          })
+        }
+
+        // Assign role
+        const assignBtn = row.querySelector('[data-action="show-assign"]')
+        if (assignBtn) {
+          assignBtn.addEventListener('click', e => {
+            e.stopPropagation()
+            showAssignRoleUI(row, noteRef, lineIndex)
+          })
+        }
+      })
+    }
+
+    // ==========================================================
+    // INLINE EDIT
+    // ==========================================================
+    function startInlineEdit(row, taskTextEl, noteRef, lineIndex) {
+      const original = taskTextEl.textContent
+
+      const input = document.createElement('input')
+      input.type      = 'text'
+      input.className = 'task-text-edit'
+      input.value     = original
+      taskTextEl.replaceWith(input)
+      input.focus()
+      input.select()
+
+      const commit = () => {
+        const newContent = input.value.trim()
+        const replacement = makeTaskTextEl(newContent, noteRef, lineIndex, row)
+        input.replaceWith(replacement)
+        if (newContent && newContent !== original) {
+          sendToPlugin('handleEditTask', { noteRef, lineIndex, newContent })
+          syncTaskContent(noteRef, lineIndex, newContent)
+        }
+      }
+
+      const revert = () => {
+        const replacement = makeTaskTextEl(original, noteRef, lineIndex, row)
+        input.replaceWith(replacement)
+      }
+
+      input.addEventListener('blur', commit)
+      input.addEventListener('keydown', e => {
+        if (e.key === 'Enter')  { e.preventDefault(); input.removeEventListener('blur', commit); commit() }
+        if (e.key === 'Escape') { e.preventDefault(); input.removeEventListener('blur', commit); revert() }
+      })
+    }
+
+    function makeTaskTextEl(text, noteRef, lineIndex, row) {
+      const el = document.createElement('div')
+      el.className = 'task-text'
+      el.title     = 'Click to open · Double-click to edit'
+      el.textContent = text
+
+      let clickTimer = null
+      el.addEventListener('click', e => {
+        e.stopPropagation()
+        clickTimer = setTimeout(() => sendToPlugin('handleOpenNote', { noteRef, lineIndex }), 220)
+      })
+      el.addEventListener('dblclick', e => {
+        e.stopPropagation()
+        clearTimeout(clickTimer)
+        startInlineEdit(row, el, noteRef, lineIndex)
+      })
+      return el
+    }
+
+    function syncTaskContent(noteRef, lineIndex, newContent) {
+      const lists = [state.roleTasks, state.inboxTasks]
+      lists.forEach(list => {
+        const task = list.find(t => t.lineIndex === lineIndex && t.note?.filename === noteRef?.filename)
+        if (task) task.taskContent = newContent
+      })
+    }
+
+    // ==========================================================
+    // TAG INPUT UI
+    // ==========================================================
+    function showTagInput(row, noteRef, lineIndex) {
+      const existing = row.querySelector('.tag-input-row')
+      if (existing) { existing.remove(); return }
+
+      const inputRow = document.createElement('div')
+      inputRow.className = 'inline-input-row tag-input-row'
+      inputRow.innerHTML = \`
+        <input class="inline-input" type="text" placeholder="tag name (e.g. call)" autocomplete="off" spellcheck="false">
+        <button class="inline-confirm">Add</button>
+        <button class="inline-cancel">Cancel</button>
+      \`
+      insertBeforeSubContent(row, inputRow)
+
+      const input = inputRow.querySelector('.inline-input')
+      input.focus()
+
+      const confirm = () => {
+        const tag = input.value.trim().replace(/^#+/, '')
+        if (tag) {
+          sendToPlugin('handleAddTag', { noteRef, lineIndex, tag })
+          // Optimistic: append tag text to the visible task text
+          const taskText = row.querySelector('.task-text')
+          if (taskText) taskText.textContent += \` #\${tag}\`
+          syncTaskContent(noteRef, lineIndex,
+            (row.querySelector('.task-text') || {}).textContent || '')
+        }
+        inputRow.remove()
+      }
+
+      inputRow.querySelector('.inline-confirm').addEventListener('click', confirm)
+      inputRow.querySelector('.inline-cancel').addEventListener('click', () => inputRow.remove())
+      input.addEventListener('keydown', e => {
+        if (e.key === 'Enter')  { e.preventDefault(); confirm() }
+        if (e.key === 'Escape') { e.preventDefault(); inputRow.remove() }
+      })
+    }
+
+    // ==========================================================
+    // ASSIGN ROLE UI
+    // ==========================================================
+    function showAssignRoleUI(row, noteRef, lineIndex) {
+      const existing = row.querySelector('.assign-input-row')
+      if (existing) { existing.remove(); return }
+
+      const inputRow = document.createElement('div')
+      inputRow.className = 'inline-input-row assign-input-row'
+      inputRow.innerHTML = \`
+        <select class="inline-input" style="cursor:pointer">
+          <option value="">Select a role…</option>
+          \${state.roles.map(r => \`<option value="\${esc(r)}">\${esc(r)}</option>\`).join('')}
+        </select>
+        <button class="inline-confirm">Assign</button>
+        <button class="inline-cancel">Cancel</button>
+      \`
+      insertBeforeSubContent(row, inputRow)
+
+      const select = inputRow.querySelector('select')
+      select.focus()
+
+      const confirm = () => {
+        const role = select.value
+        if (role) {
+          sendToPlugin('handleAssignRole', { noteRef, lineIndex, role })
+          // Optimistic: remove from inbox list
+          row.classList.add('fading')
+          setTimeout(() => {
+            row.remove()
+            const idx = state.inboxTasks.findIndex(
+              t => t.lineIndex === lineIndex && t.note?.filename === noteRef?.filename
+            )
+            if (idx !== -1) state.inboxTasks.splice(idx, 1)
+          }, 280)
+        }
+        inputRow.remove()
+      }
+
+      inputRow.querySelector('.inline-confirm').addEventListener('click', confirm)
+      inputRow.querySelector('.inline-cancel').addEventListener('click', () => inputRow.remove())
+    }
+
+    // ==========================================================
+    // DOM HELPERS
+    // ==========================================================
+    function insertBeforeSubContent(row, el) {
+      const sub = row.querySelector('.sub-content')
+      sub ? row.insertBefore(el, sub) : row.appendChild(el)
+    }
+
+    function esc(str) {
+      if (typeof str !== 'string') return ''
+      return str
+        .replace(/&/g,  '&amp;')
+        .replace(/</g,  '&lt;')
+        .replace(/>/g,  '&gt;')
+        .replace(/"/g,  '&quot;')
+        .replace(/'/g,  '&#39;')
+    }
+
+    // ==========================================================
+    // START
+    // ==========================================================
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', init)
+    } else {
+      init()
+    }
+  </script>
+</body>
+</html>
+`
+
+  const dataScript = '<script>window.INITIAL_DATA = ' + JSON.stringify(initialData) + ';<\/script>'
+  console.log('Step 10: dataScript built, length = ' + dataScript.length)
+  const fullHtml = html.replace('</head>', dataScript + '</head>')
+  console.log('Step 11: html ready, total length = ' + fullHtml.length)
+  HTMLView.showInMainWindow(fullHtml, 'Role Focus', { id: PANEL_WINDOW_ID, splitView: false, icon: 'bullseye', iconColor: 'blue-500' })
+  console.log('showInMainWindow called with id: ' + PANEL_WINDOW_ID)
+}
+
+// --------------- COMMAND HANDLERS ---------------
+
+async function openRoleFocusPanel() {
+  await buildAndShowPanel({ initialTab: 'role-focus' })
+}
+
+async function openInboxTriage() {
+  await buildAndShowPanel({ initialTab: 'inbox-triage' })
+}
+
+// --------------- PANEL ACTION HANDLERS ---------------
+// These are called from panel.html via the jsBridge:
+//   window.webkit.messageHandlers.jsBridge.postMessage({ functionName, parameter })
+// NotePlan routes the call to the matching exported function, passing `parameter` as the argument.
+
+async function handleMarkTaskDone(paramsStr) {
+  const { noteRef, lineIndex } = JSON.parse(paramsStr)
+  const note = getNoteByRef(noteRef)
+  if (!note) return
+  const paragraph = note.paragraphs.find(p => p.lineIndex === lineIndex)
+  if (!paragraph) return
+  paragraph.type = 'done'
+  note.updateParagraph(paragraph)
+}
+
+async function handleOpenNote(paramsStr) {
+  const { noteRef, lineIndex } = JSON.parse(paramsStr)
+  const note = getNoteByRef(noteRef)
+  if (!note) return
+  // Opens the note in the editor and scrolls to the target line
+  await Editor.openNoteByFilename(note.filename, false, lineIndex, lineIndex)
+}
+
+async function handleAddTag(paramsStr) {
+  const { noteRef, lineIndex, tag } = JSON.parse(paramsStr)
+  const note = getNoteByRef(noteRef)
+  if (!note) return
+  const paragraph = note.paragraphs.find(p => p.lineIndex === lineIndex)
+  if (!paragraph) return
+  const tagText = tag.startsWith('#') ? tag : `#${tag}`
+  paragraph.content = `${paragraph.content.trimEnd()} ${tagText}`
+  note.updateParagraph(paragraph)
+}
+
+async function handleAssignRole(paramsStr) {
+  const { noteRef, lineIndex, role } = JSON.parse(paramsStr)
+  const note = getNoteByRef(noteRef)
+  if (!note) return
+  const paragraph = note.paragraphs.find(p => p.lineIndex === lineIndex)
+  if (!paragraph) return
+  const mention = `@${role.toLowerCase().replace(/\s+/g, '')}`
+  paragraph.content = `${paragraph.content.trimEnd()} ${mention}`
+  note.updateParagraph(paragraph)
+}
+
+async function handleEditTask(paramsStr) {
+  const { noteRef, lineIndex, newContent } = JSON.parse(paramsStr)
+  const note = getNoteByRef(noteRef)
+  if (!note) return
+  const paragraph = note.paragraphs.find(p => p.lineIndex === lineIndex)
+  if (!paragraph) return
+  paragraph.content = newContent
+  note.updateParagraph(paragraph)
+}
+
+
+async function pushToPanel(type, data) {
+  const payload = Object.assign({ type }, data)
+  const doubleStringified = JSON.stringify(JSON.stringify(payload))
+  const jsCode = '(function() { try { var d = JSON.parse(' + doubleStringified + '); if (window.onPluginMessage) window.onPluginMessage(d); } catch(e) { console.log("pushToPanel error: " + e.message); } })()'
+  console.log('pushToPanel: calling runJavaScript for type=' + type)
+  await HTMLView.runJavaScript(jsCode, PANEL_WINDOW_ID)
+  console.log('pushToPanel: done')
+}
+
+async function handleRefreshRole(paramsStr) {
+  const { roleName } = JSON.parse(paramsStr)
+  console.log('handleRefreshRole: fetching tasks for ' + roleName)
+  const tasks = await getTasksForRole(roleName)
+  console.log('handleRefreshRole: fetched ' + tasks.length + ' tasks')
+  await pushToPanel('roleData', { roleName, tasks })
+}
+
+async function handleRefreshInbox(paramsStr) {
+  const { lookback } = JSON.parse(paramsStr)
+  const tasks = await getUnassignedTasks(Number(lookback))
+  console.log('handleRefreshInbox: fetched ' + tasks.length + ' tasks')
+  await pushToPanel('inboxData', { tasks, lookback: Number(lookback) })
+}
+
+// --------------- HTML MESSAGE ROUTER ---------------
+// Single registered command that receives all messages from the HTMLView panel
+// and routes them to the correct handler function.
+
+async function roleHTMLMessage(messageStr) {
+  console.log('roleHTMLMessage called with: ' + JSON.stringify(arguments))
+  console.log('roleHTMLMessage received: ' + messageStr)
+  const { functionName, params } = JSON.parse(messageStr)
+  const handlers = {
+    handleRefreshRole,
+    handleRefreshInbox,
+    handleMarkTaskDone,
+    handleOpenNote,
+    handleAddTag,
+    handleAssignRole,
+    handleEditTask,
+  }
+  if (handlers[functionName]) {
+    return await handlers[functionName](JSON.stringify(params))
+  } else {
+    console.log('roleHTMLMessage: unknown function: ' + functionName)
+  }
+}
+
+// --------------- DEBUG ---------------
+
+async function debugTaskStructure() {
+  const rolesFolder = getRolesParentFolder()
+  const notes = DataStore.projectNotes.filter(n => n.filename.startsWith(rolesFolder + '/'))
+  if (!notes.length) { console.log('no role notes found under: ' + rolesFolder); return }
+  const note = notes[0]
+  console.log('Note: ' + note.filename + ' (' + note.paragraphs.length + ' paragraphs)')
+  note.paragraphs.forEach((p, i) => {
+    console.log('[' + i + '] type=' + p.type + ' indents=' + p.indents + ' content="' + p.content + '"')
+  })
+}
+
+// --------------- LIFECYCLE HOOKS ---------------
+
+function onUpdateOrInstall() {
+  // Future: migrate settings if needed
+}
+
+function onSettingsUpdated() {
+  // Future: reload open panel with updated settings
+}

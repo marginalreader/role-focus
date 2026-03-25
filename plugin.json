@@ -1,0 +1,74 @@
+{
+  "noteplan.minAppVersion": "3.3.2",
+  "macOS.minVersion": "10.15.7",
+  "iOS.minVersion": "14",
+  "plugin.id": "user.role-focus",
+  "plugin.name": "Role Focus",
+  "plugin.description": "Manage tasks by life role with an interactive panel",
+  "plugin.author": "",
+  "plugin.version": "0.1.0",
+  "plugin.script": "script.js",
+  "plugin.url": "",
+  "plugin.commands": [
+    {
+      "name": "role focus",
+      "alias": [
+        "rf",
+        "focus"
+      ],
+      "description": "Open the Role Focus panel to browse and act on tasks by role",
+      "jsFunction": "openRoleFocusPanel",
+      "sidebarView": {
+        "windowID": "role-focus",
+        "title": "Role Focus",
+        "icon": "bullseye",
+        "iconColor": "blue-500"
+      }
+    },
+    {
+      "name": "missing roles",
+      "alias": [
+        "triage",
+        "unassigned"
+      ],
+      "description": "Find tasks in daily notes with no role assigned",
+      "jsFunction": "openInboxTriage"
+    },
+    {
+      "name": "roleHTMLMessage",
+      "alias": [],
+      "description": "Internal: routes messages from the HTMLView panel to plugin handlers",
+      "jsFunction": "roleHTMLMessage"
+    },
+    {
+      "name": "rf debug",
+      "alias": ["rfdebug"],
+      "description": "Debug: log paragraph structure of the first Roles note",
+      "jsFunction": "debugTaskStructure"
+    }
+  ],
+  "plugin.settings": [
+    {
+      "type": "string",
+      "key": "rolesFolder",
+      "title": "Roles Folder",
+      "description": "The root folder containing your role subfolders. Use a relative path like: Roles",
+      "default": "Roles",
+      "required": true
+    },
+    {
+      "type": "number",
+      "key": "defaultLookbackDays",
+      "title": "Default Inbox Lookback (days)",
+      "description": "How many days back to scan for unassigned tasks by default. Set to 0 for All Time.",
+      "default": "30"
+    },
+    {
+      "type": "bool",
+      "key": "showSubContentByDefault",
+      "title": "Expand Sub-Content by Default",
+      "description": "If enabled, indented notes under tasks are shown expanded rather than collapsed.",
+      "default": "false"
+    }
+  ]
+}

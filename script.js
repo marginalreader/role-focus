@@ -1532,20 +1532,25 @@ function formatDoneTimestamp() {
 }
 
 async function handleMarkTaskDone(paramsStr) {
+  console.log('handleMarkTaskDone: started, paramsStr=' + paramsStr)
   const { noteRef, lineIndex } = JSON.parse(paramsStr)
   const note = getNoteByRef(noteRef)
+  console.log('handleMarkTaskDone: note found = ' + !!note)
   if (!note) return
   const paragraph = note.paragraphs.find(p => p.lineIndex === lineIndex)
+  console.log('handleMarkTaskDone: paragraph found = ' + !!paragraph)
   if (!paragraph) return
-
   const settings = DataStore.settings || {}
   const shouldAppend = settings.appendCompletionDate === true || settings.appendCompletionDate === 'true'
-
+  console.log('handleMarkTaskDone: shouldAppend = ' + shouldAppend + ' raw setting = ' + settings.appendCompletionDate)
   paragraph.type = 'done'
   if (shouldAppend) {
-    paragraph.content = paragraph.content.trimEnd() + ' ' + formatDoneTimestamp()
+    const stamp = formatDoneTimestamp()
+    console.log('handleMarkTaskDone: appending stamp = ' + stamp)
+    paragraph.content = paragraph.content.trimEnd() + ' ' + stamp
   }
   note.updateParagraph(paragraph)
+  console.log('handleMarkTaskDone: complete')
 }
 
 async function handleOpenNote(paramsStr) {

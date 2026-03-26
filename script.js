@@ -1541,7 +1541,9 @@ async function handleMarkTaskDone(paramsStr) {
   console.log('handleMarkTaskDone: paragraph found = ' + !!paragraph)
   if (!paragraph) return
   const settings = DataStore.settings || {}
-  const shouldAppend = settings.appendCompletionDate === true || settings.appendCompletionDate === 'true'
+  const shouldAppend = settings.appendCompletionDate === undefined
+    ? true
+    : (settings.appendCompletionDate === true || settings.appendCompletionDate === 'true')
   console.log('handleMarkTaskDone: shouldAppend = ' + shouldAppend + ' raw setting = ' + settings.appendCompletionDate)
   paragraph.type = 'done'
   if (shouldAppend) {

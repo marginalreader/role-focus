@@ -6,6 +6,41 @@
 
 ---
 
+## v0.4.0
+*Released March 27, 2026*
+
+### New Features
+
+**Add Task from Panel**
+A `+ Task` button in the filter bar opens a modal for adding new tasks directly from the Role Focus panel without leaving the plugin. The modal lets you type the task text, choose the destination note within the current role's folder (with Single Actions notes automatically listed first), and select where in the note to insert it — top, bottom, or after any heading. The new task appears in the panel immediately after creation.
+
+**Refresh Preserves Role Selection**
+The refresh button now stays on the currently selected role instead of jumping back to the first role. The last selected role is persisted using NotePlan's preference storage, so it survives even full panel reloads.
+
+---
+
+## v0.3.2
+*Released March 25, 2026*
+
+### New Features
+
+**Hide Tags Toggle**
+A `Hide #` toggle button in the filter bar lets you instantly hide tasks containing specific tags. When active, any task with a configured hide tag is completely removed from the list — keeping your focus on actionable items. Configure which tags to hide in plugin settings (e.g. `waiting, someday, maybe`). Toggle resets on panel reopen.
+
+**Overdue Highlighting Now Includes Today**
+Tasks due today are now highlighted in the overdue color alongside past-due tasks. Previously only tasks strictly before today were highlighted.
+
+**Append Completion Date**
+When marking a task complete, the plugin now appends a `@done(YYYY-MM-DD HH:MM AM/PM)` timestamp matching NotePlan's native format. Enable or disable this behavior in plugin settings via the `Append Completion Date` toggle (defaults to enabled).
+
+### Settings Added
+| Setting | Default | Description |
+|---|---|---|
+| `hideTags` | `waiting` | Comma-separated tags to hide when Hide # toggle is active |
+| `appendCompletionDate` | `true` | Append @done(date time) when marking a task complete |
+
+---
+
 ## v0.2.10
 *Released March 25, 2026*
 

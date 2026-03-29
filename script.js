@@ -3,6 +3,15 @@
 // ===========================================================
 
 const PANEL_WINDOW_ID = 'role-focus'
+const PREF_LAST_ROLE = 'roleFocus_lastSelectedRole'
+
+function getLastSelectedRole() {
+  try { return DataStore.preference(PREF_LAST_ROLE) || null } catch (e) { return null }
+}
+
+function setLastSelectedRole(roleName) {
+  try { DataStore.setPreference(PREF_LAST_ROLE, roleName) } catch (e) { /* ignore */ }
+}
 
 // --------------- ROLES FROM FOLDERS ---------------
 
@@ -190,13 +199,16 @@ async function buildAndShowPanel(opts = {}) {
   const clearTags  = settings.clearTags  === true || settings.clearTags  === 'true'
   const clearDates = settings.clearDates === true || settings.clearDates === 'true'
   const hideTags   = Array.isArray(settings.hideTags) ? settings.hideTags : (typeof settings.hideTags === 'string' ? settings.hideTags.split(',').map(s => s.trim()).filter(Boolean) : ['waiting'])
+  const hideFutureDays = settings.hideFutureDays !== undefined ? Number(settings.hideFutureDays) : 7
 
   console.log('Step 1: raw settings = ' + JSON.stringify(settings))
   console.log('Step 1: parsed clearRoles=' + clearRoles + ' clearTags=' + clearTags + ' clearDates=' + clearDates + ' overdueColor=' + overdueColor)
 
   const roles = getRolesFromFolders()
-  const currentRole = forcedRole || roles[0]?.folderName || null
-  console.log('Step 2: roles derived, count=' + roles.length + ' currentRole=' + currentRole)
+  const savedRole = getLastSelectedRole()
+  const currentRole = forcedRole || (roles.some(r => r.folderName === savedRole) ? savedRole : null) || roles[0]?.folderName || null
+  setLastSelectedRole(currentRole)
+  console.log('Step 2: roles derived, count=' + roles.length + ' savedRole=' + savedRole + ' currentRole=' + currentRole)
 
   // Fetch notes once, pre-filtered to the relevant working set.
   // Project notes: only notes inside the Roles folder (ignore rest of vault).
@@ -241,6 +253,7 @@ async function buildAndShowPanel(opts = {}) {
     clearTags,
     clearDates,
     hideTags,
+    hideFutureDays,
     roleCounts,
   }
   console.log('Step 6: initialData ready, building HTML')
@@ -274,6 +287,7 @@ async function buildAndShowPanel(opts = {}) {
       --sub-bg:          #f9f9fb;
       --row-min-height:  44px;
       --overdue-color:   #FF3B30;
+      --flag-color:      #FF9500;
     }
 
     @media (prefers-color-scheme: dark) {
@@ -697,6 +711,17 @@ async function buildAndShowPanel(opts = {}) {
     }
 
     /* --------------------------------------------------------
+       FLAGGED
+    -------------------------------------------------------- */
+    .task-flagged {
+      border-left: 3px solid var(--flag-color);
+    }
+
+    .task-flagged .task-text {
+      color: var(--flag-color);
+    }
+
+    /* --------------------------------------------------------
        PILL BADGE
     -------------------------------------------------------- */
     .pill-badge {
@@ -800,6 +825,153 @@ async function buildAndShowPanel(opts = {}) {
 
     .sort-btn:hover { background: var(--bg-hover); }
     .sort-btn.active { color: var(--accent); border-color: var(--accent); }
+
+    /* --------------------------------------------------------
+       FILTERS DROPDOWN
+    -------------------------------------------------------- */
+    .filters-dropdown {
+      padding: 10px 16px;
+      background: var(--bg-secondary);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .filter-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--text);
+    }
+
+    .filter-row input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .filter-row input[type="number"] {
+      width: 50px;
+      padding: 4px 6px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 13px;
+      font-family: inherit;
+      outline: none;
+      text-align: center;
+    }
+
+    .filter-row input[type="number"]:focus {
+      border-color: var(--accent);
+    }
+
+    .filter-row label {
+      cursor: pointer;
+      user-select: none;
+    }
+
+    /* --------------------------------------------------------
+       ADD TASK MODAL
+    -------------------------------------------------------- */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.4);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+    }
+
+    .modal {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      width: 90%;
+      max-width: 420px;
+      padding: 20px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+    }
+
+    .modal-title {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 14px;
+    }
+
+    .modal-field {
+      margin-bottom: 12px;
+    }
+
+    .modal-label {
+      display: block;
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-bottom: 4px;
+    }
+
+    .modal-input, .modal-select {
+      width: 100%;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg-secondary);
+      color: var(--text);
+      font-size: 13px;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.12s;
+    }
+
+    .modal-input:focus, .modal-select:focus {
+      border-color: var(--accent);
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 16px;
+    }
+
+    .modal-btn-primary {
+      padding: 8px 18px;
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 13px;
+      font-family: inherit;
+      font-weight: 500;
+      cursor: pointer;
+      min-height: 34px;
+    }
+
+    .modal-btn-primary:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+
+    .modal-btn-cancel {
+      padding: 8px 18px;
+      background: none;
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 13px;
+      font-family: inherit;
+      cursor: pointer;
+      min-height: 34px;
+    }
+
+    .modal-btn-cancel:hover { background: var(--bg-hover); }
   </style>
 </head>
 <body>
@@ -828,6 +1000,10 @@ async function buildAndShowPanel(opts = {}) {
       inboxLoaded: false,
       hideTags: [],        // tags to hide when toggle is active
       hideTagsActive: false,
+      hideFutureActive: false,
+      hideFutureDays: 7,
+      filtersOpen: false,
+      modalNotes: null,    // notes list for add-task modal (null = not loaded)
     }
 
     // ==========================================================
@@ -857,6 +1033,30 @@ async function buildAndShowPanel(opts = {}) {
         if (refreshedRole) state.roleCounts[refreshedRole.displayName] = (data.tasks || []).length
         state.filterText  = ''
         render()
+      } else if (data.type === 'noteList') {
+        state.modalNotes = data.notes || []
+        updateModalNoteList()
+        return
+      } else if (data.type === 'flagResult') {
+        const lists = [state.roleTasks, state.inboxTasks]
+        lists.forEach(list => {
+          const task = list.find(t => t.lineIndex === data.lineIndex && t.note && t.note.filename === data.noteFilename)
+          if (task) {
+            task.rawContent = data.newContent
+            task.taskContent = data.newContent
+          }
+        })
+        render()
+        return
+      } else if (data.type === 'addTaskResult') {
+        if (data.success && data.newTask) {
+          state.roleTasks.unshift(data.newTask)
+          const refreshedRole = state.roles.find(r => r.folderName === state.currentRole)
+          if (refreshedRole) state.roleCounts[refreshedRole.displayName] = state.roleTasks.length
+        }
+        closeAddTaskModal()
+        render()
+        return
       } else if (data.type === 'inboxData') {
         state.inboxTasks  = data.tasks || []
         state.lookback    = data.lookback
@@ -886,6 +1086,8 @@ async function buildAndShowPanel(opts = {}) {
       state.inboxLoaded          = data.inboxLoaded         === true
       state.hideTags             = data.hideTags            || []
       state.hideTagsActive       = false
+      state.hideFutureActive     = false
+      state.hideFutureDays       = data.hideFutureDays     || 7
       render()
     }
 
@@ -935,6 +1137,8 @@ async function buildAndShowPanel(opts = {}) {
       const sortLabel = state.sortMode === 'asc' ? 'Date ↑' : state.sortMode === 'desc' ? 'Date ↓' : 'Date ↕'
       const filtered = filteredAndSortedTasks(state.roleTasks)
 
+      const anyFilterActive = state.hideTagsActive || state.hideFutureActive
+
       return \`
         <div class="role-pills">
           <div class="pills-inner">\${pillsHtml}</div>
@@ -943,8 +1147,10 @@ async function buildAndShowPanel(opts = {}) {
         <div class="filter-bar">
           <input class="filter-input" id="filter-input" type="text" placeholder="Filter tasks…" value="\${esc(state.filterText)}">
           <button class="sort-btn\${state.sortMode !== 'none' ? ' active' : ''}" id="sort-btn">\${sortLabel}</button>
-          \${state.hideTags.length ? \`<button class="sort-btn\${state.hideTagsActive ? ' active' : ''}" id="hide-tags-btn">Hide #</button>\` : ''}
+          <button class="action-btn" id="add-task-btn">+ Task</button>
+          <button class="sort-btn\${anyFilterActive ? ' active' : ''}" id="filters-btn">Filters &#9660;</button>
         </div>
+        \${state.filtersOpen ? buildFiltersDropdown() : ''}
         <div class="task-list" id="task-list">
           \${filtered.length
             ? filtered.map((t, i) => buildTaskRow(t, i, 'role')).join('')
@@ -969,6 +1175,8 @@ async function buildAndShowPanel(opts = {}) {
             ? filtered.map((t, i) => buildTaskRow(t, i, 'inbox')).join('')
             : buildEmptyState('No unassigned tasks', 'All tasks in the selected range have a role assigned.'))
 
+      const anyFilterActive = state.hideTagsActive || state.hideFutureActive
+
       return \`
         <div class="controls">
           <div class="lookback-toggle">
@@ -978,8 +1186,9 @@ async function buildAndShowPanel(opts = {}) {
         </div>
         <div class="filter-bar">
           <input class="filter-input" id="filter-input" type="text" placeholder="Filter tasks…" value="\${esc(state.filterText)}">
-          \${state.hideTags.length ? \`<button class="sort-btn\${state.hideTagsActive ? ' active' : ''}" id="hide-tags-btn">Hide #</button>\` : ''}
+          <button class="sort-btn\${anyFilterActive ? ' active' : ''}" id="filters-btn">Filters &#9660;</button>
         </div>
+        \${state.filtersOpen ? buildFiltersDropdown() : ''}
         <div class="task-list" id="task-list">
           \${taskListHtml}
         </div>
@@ -993,12 +1202,19 @@ async function buildAndShowPanel(opts = {}) {
       const hasSubContent = subContent.length > 0
       const expanded      = state.showSubContentByDefault
       const overdue       = isOverdue(rawContent || taskContent || '')
+      const flagged       = isFlagged(rawContent || taskContent || '')
 
       // Encode noteRef as a data attribute (single-quoted JSON, apostrophes escaped)
       const noteAttr = JSON.stringify(note).replace(/'/g, '&#39;')
 
+      let rowClasses = 'task-row'
+      if (flagged) rowClasses += ' task-flagged'
+      if (overdue) rowClasses += ' task-overdue'
+
+      const flagStyle = flagged ? ' style="color: var(--flag-color)"' : ''
+
       return \`
-        <div class="task-row\${overdue ? ' task-overdue' : ''}" data-index="\${index}" data-line="\${lineIndex}" data-note='\${noteAttr}'>
+        <div class="\${rowClasses}" data-index="\${index}" data-line="\${lineIndex}" data-note='\${noteAttr}'>
           <div class="task-main">
             <div class="task-checkbox" title="Mark complete"></div>
             \${hasSubContent
@@ -1013,6 +1229,7 @@ async function buildAndShowPanel(opts = {}) {
               \${mode === 'role'
                 ? \`<button class="action-btn" data-action="show-assign-role">+ role</button>\`
                 : \`<button class="action-btn" data-action="show-assign">Assign Role</button>\`}
+              <button class="action-btn" data-action="flag-task"\${flagStyle}>&#9873;</button>
               <button class="action-btn" data-action="clear-task">clear</button>
             </div>
           </div>
@@ -1027,7 +1244,7 @@ async function buildAndShowPanel(opts = {}) {
     function buildSubItem(sub) {
       const isQuote = sub.content.startsWith('> ')
       const text    = isQuote ? sub.content.slice(2) : sub.content
-      return \`<div class="sub-item \${isQuote ? 'sub-item-quote' : ''}">\${esc(text)}</div>\`
+      return \`<div class="sub-item \${isQuote ? 'sub-item-quote' : ''}">\${renderWithLinks(text)}</div>\`
     }
 
     function buildEmptyState(title, body) {
@@ -1036,6 +1253,10 @@ async function buildAndShowPanel(opts = {}) {
           <div class="empty-state-title">\${esc(title)}</div>
           <div class="empty-state-body">\${esc(body)}</div>
         </div>\`
+    }
+
+    function isFlagged(rawContent) {
+      return rawContent ? rawContent.startsWith('! ') : false
     }
 
     // Pass-through for display — dates (>YYYY-MM-DD) are kept visible.
@@ -1078,10 +1299,12 @@ async function buildAndShowPanel(opts = {}) {
         tasks.forEach(t => console.log('  task date: ' + extractScheduledDate(t.rawContent || t.taskContent) + ' rawContent: "' + (t.rawContent || t.taskContent || '') + '"'))
       }
       let result = tasks
+      // 1. Text filter
       if (state.filterText) {
         const q = state.filterText.toLowerCase()
         result = result.filter(t => t.taskContent && t.taskContent.toLowerCase().includes(q))
       }
+      // 2. Hide tags filter
       if (state.hideTagsActive && state.hideTags.length > 0) {
         const tags = state.hideTags.map(t => t.startsWith('#') ? t.toLowerCase() : '#' + t.toLowerCase())
         result = result.filter(task => {
@@ -1089,6 +1312,19 @@ async function buildAndShowPanel(opts = {}) {
           return !tags.some(tag => content.includes(tag))
         })
       }
+      // 3. Hide future filter
+      if (state.hideFutureActive) {
+        const days = state.hideFutureDays || 7
+        const cutoff = new Date()
+        cutoff.setDate(cutoff.getDate() + days)
+        cutoff.setHours(23, 59, 59, 999)
+        result = result.filter(task => {
+          const date = extractScheduledDate(task.rawContent || task.taskContent || '')
+          if (!date) return true
+          return date <= cutoff
+        })
+      }
+      // 4. Sort
       if (state.sortMode !== 'none') {
         result = result.slice().sort((a, b) => {
           const da = extractScheduledDate(a.rawContent || a.taskContent || '')
@@ -1100,6 +1336,25 @@ async function buildAndShowPanel(opts = {}) {
         })
       }
       return result
+    }
+
+    function buildFiltersDropdown() {
+      const tagList = state.hideTags.map(t => t.startsWith('#') ? t : '#' + t).join(', ')
+      return \`
+        <div class="filters-dropdown" id="filters-dropdown">
+          \${state.hideTags.length ? \`
+          <div class="filter-row">
+            <input type="checkbox" id="filter-hide-tags" \${state.hideTagsActive ? 'checked' : ''}>
+            <label for="filter-hide-tags">Hide tags: \${esc(tagList)}</label>
+          </div>\` : ''}
+          <div class="filter-row">
+            <input type="checkbox" id="filter-hide-future" \${state.hideFutureActive ? 'checked' : ''}>
+            <label for="filter-hide-future">Hide tasks beyond</label>
+            <input type="number" id="filter-future-days" value="\${state.hideFutureDays}" min="1" max="365" \${!state.hideFutureActive ? 'disabled' : ''}>
+            <span>days</span>
+          </div>
+        </div>
+      \`
     }
 
     // ==========================================================
@@ -1155,12 +1410,48 @@ async function buildAndShowPanel(opts = {}) {
         })
       }
 
-      // Hide tags toggle
-      const hideTagsBtn = document.getElementById('hide-tags-btn')
-      if (hideTagsBtn) {
-        hideTagsBtn.addEventListener('click', () => {
-          state.hideTagsActive = !state.hideTagsActive
+      // Filters toggle
+      const filtersBtn = document.getElementById('filters-btn')
+      if (filtersBtn) {
+        filtersBtn.addEventListener('click', () => {
+          state.filtersOpen = !state.filtersOpen
           render()
+        })
+      }
+
+      // Filters dropdown listeners
+      const hideTagsCheck = document.getElementById('filter-hide-tags')
+      if (hideTagsCheck) {
+        hideTagsCheck.addEventListener('change', () => {
+          state.hideTagsActive = hideTagsCheck.checked
+          render()
+        })
+      }
+
+      const hideFutureCheck = document.getElementById('filter-hide-future')
+      if (hideFutureCheck) {
+        hideFutureCheck.addEventListener('change', () => {
+          state.hideFutureActive = hideFutureCheck.checked
+          render()
+        })
+      }
+
+      const futureDaysInput = document.getElementById('filter-future-days')
+      if (futureDaysInput) {
+        futureDaysInput.addEventListener('input', () => {
+          const val = parseInt(futureDaysInput.value, 10)
+          if (val >= 1 && val <= 365) {
+            state.hideFutureDays = val
+            if (state.hideFutureActive) rerenderTaskList()
+          }
+        })
+      }
+
+      // Add task button
+      const addTaskBtn = document.getElementById('add-task-btn')
+      if (addTaskBtn) {
+        addTaskBtn.addEventListener('click', () => {
+          if (state.currentRole) openAddTaskModal()
         })
       }
 
@@ -1276,6 +1567,15 @@ async function buildAndShowPanel(opts = {}) {
           assignRoleBtn.addEventListener('click', e => {
             e.stopPropagation()
             showAssignRoleUI(row, noteRef, lineIndex, false)
+          })
+        }
+
+        // Flag task
+        const flagBtn = row.querySelector('[data-action="flag-task"]')
+        if (flagBtn) {
+          flagBtn.addEventListener('click', e => {
+            e.stopPropagation()
+            sendToPlugin('handleFlagTask', { noteRef, lineIndex })
           })
         }
 
@@ -1480,6 +1780,157 @@ async function buildAndShowPanel(opts = {}) {
         .replace(/'/g,  '&#39;')
     }
 
+    function escAttr(str) {
+      if (typeof str !== 'string') return ''
+      return str
+        .replace(/&/g,  '&amp;')
+        .replace(/"/g,  '&quot;')
+        .replace(/'/g,  '&#39;')
+        .replace(/</g,  '&lt;')
+        .replace(/>/g,  '&gt;')
+    }
+
+    function renderWithLinks(text) {
+      if (!text) return esc(text)
+      // First handle markdown links [text](url)
+      let result = text.replace(
+        /\\[([^\\]]+)\\]\\(([^)]+)\\)/g,
+        (match, linkText, url) => '<a href="' + escAttr(url) + '" target="_blank">' + esc(linkText) + '</a>'
+      )
+      // Then handle bare URLs not already in an href
+      result = result.replace(
+        /(?<!href=")(?<!["(])(https?:\\/\\/[^\\s<)"]+|noteplan:\\/\\/[^\\s<)"]+|omnifocus:\\/\\/[^\\s<)"]+|things:\\/\\/[^\\s<)"]+)/g,
+        url => '<a href="' + escAttr(url) + '" target="_blank">' + esc(url) + '</a>'
+      )
+      return result
+    }
+
+    // ==========================================================
+    // ADD TASK MODAL
+    // ==========================================================
+    function openAddTaskModal() {
+      state.modalNotes = null
+      sendToPlugin('handleGetNoteList', { roleName: state.currentRole })
+
+      const overlay = document.createElement('div')
+      overlay.className = 'modal-overlay'
+      overlay.id = 'add-task-overlay'
+      overlay.innerHTML = \`
+        <div class="modal" id="add-task-modal">
+          <div class="modal-title">Add Task</div>
+          <div class="modal-field">
+            <label class="modal-label">Task</label>
+            <input class="modal-input" id="modal-task-input" type="text" placeholder="What needs to be done?" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="modal-field">
+            <label class="modal-label">Destination note</label>
+            <select class="modal-select" id="modal-note-select" disabled>
+              <option value="">Loading notes…</option>
+            </select>
+          </div>
+          <div class="modal-field">
+            <label class="modal-label">Location</label>
+            <select class="modal-select" id="modal-location-select" disabled>
+              <option value="top">Top of note</option>
+              <option value="bottom">Bottom of note</option>
+            </select>
+          </div>
+          <div class="modal-actions">
+            <button class="modal-btn-cancel" id="modal-cancel-btn">Cancel</button>
+            <button class="modal-btn-primary" id="modal-add-btn" disabled>Add Task</button>
+          </div>
+        </div>
+      \`
+      document.body.appendChild(overlay)
+
+      const taskInput = document.getElementById('modal-task-input')
+      taskInput.focus()
+
+      // Close on overlay click (outside modal)
+      overlay.addEventListener('click', e => {
+        if (e.target === overlay) closeAddTaskModal()
+      })
+
+      // Cancel button
+      document.getElementById('modal-cancel-btn').addEventListener('click', closeAddTaskModal)
+
+      // Add button
+      document.getElementById('modal-add-btn').addEventListener('click', submitAddTask)
+
+      // Enter/Escape on task input
+      taskInput.addEventListener('keydown', e => {
+        if (e.key === 'Enter') { e.preventDefault(); submitAddTask() }
+        if (e.key === 'Escape') { e.preventDefault(); closeAddTaskModal() }
+      })
+
+      // Enable Add button when text is entered
+      taskInput.addEventListener('input', () => {
+        const addBtn = document.getElementById('modal-add-btn')
+        if (addBtn) addBtn.disabled = !taskInput.value.trim()
+      })
+    }
+
+    function closeAddTaskModal() {
+      const overlay = document.getElementById('add-task-overlay')
+      if (overlay) overlay.remove()
+      state.modalNotes = null
+    }
+
+    function updateModalNoteList() {
+      const noteSelect = document.getElementById('modal-note-select')
+      const locationSelect = document.getElementById('modal-location-select')
+      if (!noteSelect || !state.modalNotes) return
+
+      noteSelect.disabled = false
+      noteSelect.innerHTML = state.modalNotes.map(n =>
+        \`<option value="\${esc(n.filename)}">\${esc(n.title)}</option>\`
+      ).join('')
+
+      // Update location dropdown for the first note
+      updateModalLocations()
+
+      // Listen for note changes
+      noteSelect.addEventListener('change', updateModalLocations)
+    }
+
+    function updateModalLocations() {
+      const noteSelect = document.getElementById('modal-note-select')
+      const locationSelect = document.getElementById('modal-location-select')
+      if (!noteSelect || !locationSelect || !state.modalNotes) return
+
+      const selectedNote = state.modalNotes.find(n => n.filename === noteSelect.value)
+      locationSelect.disabled = false
+      let options = \`<option value="top">Top of note</option><option value="bottom">Bottom of note</option>\`
+      if (selectedNote && selectedNote.headings.length) {
+        options += selectedNote.headings.map(h => {
+          const indent = h.level > 1 ? '\\u00A0\\u00A0'.repeat(h.level - 1) : ''
+          return \`<option value="\${h.lineIndex}">\${indent}\${esc(h.content)}</option>\`
+        }).join('')
+      }
+      locationSelect.innerHTML = options
+    }
+
+    function submitAddTask() {
+      const taskInput = document.getElementById('modal-task-input')
+      const noteSelect = document.getElementById('modal-note-select')
+      const locationSelect = document.getElementById('modal-location-select')
+      if (!taskInput || !noteSelect) return
+      const text = taskInput.value.trim()
+      if (!text) return
+      if (!noteSelect.value) return
+
+      const location = locationSelect ? locationSelect.value : 'top'
+      sendToPlugin('handleAddTask', {
+        noteFilename: noteSelect.value,
+        taskText: text,
+        location: location
+      })
+
+      // Disable button to prevent double-submit
+      const addBtn = document.getElementById('modal-add-btn')
+      if (addBtn) addBtn.disabled = true
+    }
+
     // ==========================================================
     // START
     // ==========================================================
@@ -1607,6 +2058,96 @@ async function handleClearTask(paramsStr) {
 }
 
 
+async function handleFlagTask(paramsStr) {
+  const { noteRef, lineIndex } = JSON.parse(paramsStr)
+  const note = getNoteByRef(noteRef)
+  if (!note) return
+  const paragraph = note.paragraphs.find(p => p.lineIndex === lineIndex)
+  if (!paragraph) return
+
+  const flagged = paragraph.content.startsWith('! ')
+  paragraph.content = flagged
+    ? paragraph.content.slice(2)
+    : '! ' + paragraph.content
+
+  note.updateParagraph(paragraph)
+
+  await pushToPanel('flagResult', {
+    lineIndex,
+    noteFilename: noteRef.filename,
+    newContent: paragraph.content,
+    flagged: !flagged
+  })
+}
+
+async function handleGetNoteList(paramsStr) {
+  const { roleName } = JSON.parse(paramsStr)
+  const role = (getRolesFromFolders() || []).find(r => r.folderName === roleName)
+    || deriveRoleNames(roleName)
+  const roleFolderPrefix = getRolesParentFolder() + '/' + role.folderName + '/'
+
+  const notes = (DataStore.projectNotes || [])
+    .filter(n => n.filename.startsWith(roleFolderPrefix) &&
+                 !n.filename.slice(roleFolderPrefix.length).includes('/'))
+    .map(n => ({
+      filename: n.filename,
+      title: n.title || n.filename,
+      isSingleActions: (n.title || '').toLowerCase().includes('single actions'),
+      headings: n.paragraphs
+        .filter(p => p.type === 'title' || p.type === 'heading')
+        .map(p => ({ content: p.content, level: p.headingLevel || 1, lineIndex: p.lineIndex }))
+    }))
+
+  notes.sort((a, b) => {
+    if (a.isSingleActions) return -1
+    if (b.isSingleActions) return 1
+    return a.title.localeCompare(b.title)
+  })
+
+  console.log('handleGetNoteList: found ' + notes.length + ' notes for ' + roleName)
+  await pushToPanel('noteList', { notes })
+}
+
+async function handleAddTask(paramsStr) {
+  const { noteFilename, taskText, location } = JSON.parse(paramsStr)
+  const note = (DataStore.projectNotes || []).find(n => n.filename === noteFilename)
+  if (!note) {
+    console.log('handleAddTask: note not found: ' + noteFilename)
+    await pushToPanel('addTaskResult', { success: false, error: 'Note not found' })
+    return
+  }
+
+  const taskLine = '* ' + taskText
+
+  if (location === 'top') {
+    note.prependParagraph(taskLine, 'text')
+  } else if (location === 'bottom') {
+    note.appendParagraph(taskLine, 'text')
+  } else {
+    // location is a lineIndex — insert after that heading
+    const headingPara = note.paragraphs.find(p => p.lineIndex === Number(location))
+    if (headingPara) {
+      note.insertParagraphAfterParagraph(taskLine, headingPara, 'text')
+    } else {
+      note.appendParagraph(taskLine, 'text')
+    }
+  }
+
+  console.log('handleAddTask: added task to ' + noteFilename + ' at location=' + location)
+  await pushToPanel('addTaskResult', {
+    success: true,
+    newTask: {
+      taskContent: taskText,
+      rawContent: taskText,
+      lineIndex: -1,
+      indents: 0,
+      subContent: [],
+      note: { filename: noteFilename, type: 'Notes' },
+      noteName: note.title || noteFilename
+    }
+  })
+}
+
 async function pushToPanel(type, data) {
   const payload = Object.assign({ type }, data)
   const doubleStringified = JSON.stringify(JSON.stringify(payload))
@@ -1618,7 +2159,8 @@ async function pushToPanel(type, data) {
 
 async function handleRefreshRole(paramsStr) {
   const { roleName } = JSON.parse(paramsStr)
-  console.log('handleRefreshRole: fetching tasks for ' + roleName)
+  setLastSelectedRole(roleName)
+  console.log('handleRefreshRole: persisted lastSelectedRole=' + roleName)
   const rolesParentFolder = getRolesParentFolder()
   const noteCache = {
     projectNotes:  (DataStore.projectNotes  || []).filter(n => n.filename.startsWith(rolesParentFolder + '/')),
@@ -1662,6 +2204,9 @@ async function roleHTMLMessage(messageStr) {
     handleAssignRole,
     handleEditTask,
     handleClearTask,
+    handleFlagTask,
+    handleGetNoteList,
+    handleAddTask,
   }
   if (handlers[functionName]) {
     return await handlers[functionName](JSON.stringify(params))

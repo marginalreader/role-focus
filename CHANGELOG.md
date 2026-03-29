@@ -6,6 +6,31 @@
 
 ---
 
+## v0.5.0
+*Released March 28, 2026*
+
+### New Features
+
+**Clickable Links in Sub-Content**
+Links in expanded sub-content are now fully clickable. Markdown-style links `[text](url)` render as clickable text with the URL hidden. Raw URLs are automatically detected and made clickable. Web links open in the default browser, NotePlan links (`noteplan://...`) open in NotePlan, and other app links (OmniFocus, Things, etc.) open in their respective apps.
+
+**Flag Task Toggle**
+A flag button on each task row lets you toggle priority status. Clicking it prepends `! ` to the task content (NotePlan's standard priority format) and highlights the task in orange with a left border. Clicking again removes the flag and clears the highlight. The button turns orange when the task is flagged so you can see its state at a glance. Works in both the Role Focus and Missing Roles tabs.
+
+**Combined Filters Panel**
+The `Hide #` button has been replaced with a `Filters ▼` dropdown that consolidates all filtering options in one place. The panel contains two independent toggles:
+- **Hide Tags** — hides tasks containing any configured tag (same behavior as before)
+- **Hide Future** — hides tasks scheduled more than a set number of days ahead. The days threshold is editable directly in the panel UI. Tasks with no date are always shown.
+
+The `Filters ▼` button turns blue when any filter is active.
+
+### Settings Added
+| Setting | Default | Description |
+|---|---|---|
+| `hideFutureDays` | `7` | Days threshold for the Hide Future filter |
+
+---
+
 ## v0.4.0
 *Released March 27, 2026*
 

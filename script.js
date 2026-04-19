@@ -2138,10 +2138,17 @@ async function buildAndShowPanel(opts = {}) {
             </select>
           </div>
           <div class="modal-field">
-            <label class="modal-label">Location</label>
-            <select class="modal-select" id="modal-location-select" disabled>
+            <label class="modal-label">Section</label>
+            <select class="modal-select" id="modal-section-select" disabled>
               <option value="top">Top of note</option>
               <option value="bottom">Bottom of note</option>
+            </select>
+          </div>
+          <div class="modal-field" id="modal-position-row" style="display:none">
+            <label class="modal-label">Position</label>
+            <select class="modal-select" id="modal-position-select">
+              <option value="top-of-section">Top of section</option>
+              <option value="bottom-of-section">Bottom of section</option>
             </select>
           </div>
           <div class="modal-actions">
@@ -2187,7 +2194,6 @@ async function buildAndShowPanel(opts = {}) {
 
     function updateModalNoteList() {
       const noteSelect = document.getElementById('modal-note-select')
-      const locationSelect = document.getElementById('modal-location-select')
       if (!noteSelect || !state.modalNotes) return
 
       noteSelect.disabled = false
@@ -2195,7 +2201,7 @@ async function buildAndShowPanel(opts = {}) {
         \`<option value="\${esc(n.filename)}">\${esc(n.title)}</option>\`
       ).join('')
 
-      // Update location dropdown for the first note
+      // Update section dropdown for the first note
       updateModalLocations()
 
       // Listen for note changes
@@ -2204,35 +2210,52 @@ async function buildAndShowPanel(opts = {}) {
 
     function updateModalLocations() {
       const noteSelect = document.getElementById('modal-note-select')
-      const locationSelect = document.getElementById('modal-location-select')
-      if (!noteSelect || !locationSelect || !state.modalNotes) return
+      const sectionSelect = document.getElementById('modal-section-select')
+      const positionRow = document.getElementById('modal-position-row')
+      if (!noteSelect || !sectionSelect || !state.modalNotes) return
 
       const selectedNote = state.modalNotes.find(n => n.filename === noteSelect.value)
-      locationSelect.disabled = false
+      sectionSelect.disabled = false
       let options = \`<option value="top">Top of note</option><option value="bottom">Bottom of note</option>\`
       if (selectedNote && selectedNote.headings.length) {
         options += selectedNote.headings.map(h => {
-          const indent = h.level > 1 ? '\\u00A0\\u00A0'.repeat(h.level - 1) : ''
-          return \`<option value="\${h.lineIndex}">\${indent}\${esc(h.content)}</option>\`
+          const prefix = '##'.slice(0, Math.min(h.level, 2))
+          const indent = h.level > 2 ? '\\u00A0\\u00A0'.repeat(h.level - 2) : ''
+          return \`<option value="\${h.lineIndex}" data-type="heading">\${indent}\${esc(prefix + ' ' + h.content)}</option>\`
         }).join('')
       }
-      locationSelect.innerHTML = options
+      sectionSelect.innerHTML = options
+
+      // Hide Position picker by default; it only appears when a heading is selected.
+      if (positionRow) positionRow.style.display = 'none'
+
+      sectionSelect.onchange = () => {
+        const selectedOpt = sectionSelect.options[sectionSelect.selectedIndex]
+        const isHeading = selectedOpt && selectedOpt.dataset.type === 'heading'
+        if (positionRow) positionRow.style.display = isHeading ? 'block' : 'none'
+      }
     }
 
     function submitAddTask() {
       const taskInput = document.getElementById('modal-task-input')
       const noteSelect = document.getElementById('modal-note-select')
-      const locationSelect = document.getElementById('modal-location-select')
+      const sectionSelect = document.getElementById('modal-section-select')
+      const positionSelect = document.getElementById('modal-position-select')
       if (!taskInput || !noteSelect) return
       const text = taskInput.value.trim()
       if (!text) return
       if (!noteSelect.value) return
 
-      const location = locationSelect ? locationSelect.value : 'top'
+      const section = sectionSelect ? sectionSelect.value : 'top'
+      const selectedOpt = sectionSelect ? sectionSelect.options[sectionSelect.selectedIndex] : null
+      const isHeading = selectedOpt && selectedOpt.dataset.type === 'heading'
+      const position = isHeading && positionSelect ? positionSelect.value : null
+
       sendToPlugin('handleAddTask', {
         noteFilename: noteSelect.value,
         taskText: text,
-        location: location
+        section: section,
+        position: position
       })
 
       // Disable button to prevent double-submit
@@ -2389,6 +2412,17 @@ async function handleFlagTask(paramsStr) {
   })
 }
 
+function getDisplayTitle(note, roleFolderPrefix) {
+  const relativePath = note.filename.slice(roleFolderPrefix.length)
+  const parts = relativePath.split('/')
+  if (parts.length === 1) {
+    return note.title || parts[0]
+  }
+  const subfolderName = parts[parts.length - 2]
+  const noteTitle = note.title || parts[parts.length - 1]
+  return subfolderName + ' / ' + noteTitle
+}
+
 async function handleGetNoteList(paramsStr) {
   const { roleName } = JSON.parse(paramsStr)
   const role = (getRolesFromFolders() || []).find(r => r.folderName === roleName)
@@ -2396,21 +2430,36 @@ async function handleGetNoteList(paramsStr) {
   const roleFolderPrefix = getRolesParentFolder() + '/' + role.folderName + '/'
 
   const notes = (DataStore.projectNotes || [])
-    .filter(n => n.filename.startsWith(roleFolderPrefix) &&
-                 !n.filename.slice(roleFolderPrefix.length).includes('/'))
-    .map(n => ({
-      filename: n.filename,
-      title: n.title || n.filename,
-      isSingleActions: (n.title || '').toLowerCase().includes('single actions'),
-      headings: n.paragraphs
-        .filter(p => p.type === 'title' || p.type === 'heading')
-        .map(p => ({ content: p.content, level: p.headingLevel || 1, lineIndex: p.lineIndex }))
-    }))
+    .filter(n => n.filename.startsWith(roleFolderPrefix))
+    .map(n => {
+      const relativePath = n.filename.slice(roleFolderPrefix.length)
+      const parts = relativePath.split('/')
+      const isNested = parts.length > 1
+      const subfolder = isNested ? parts.slice(0, -1).join('/') : ''
+      const baseTitle = n.title || parts[parts.length - 1]
+      return {
+        filename: n.filename,
+        title: getDisplayTitle(n, roleFolderPrefix),
+        baseTitle,
+        subfolder,
+        isNested,
+        isSingleActions: (n.title || '').toLowerCase().includes('single actions'),
+        headings: n.paragraphs
+          .filter(p => p.type === 'title' || p.type === 'heading')
+          .map(p => ({ content: p.content, level: p.headingLevel || 1, lineIndex: p.lineIndex }))
+      }
+    })
 
   notes.sort((a, b) => {
-    if (a.isSingleActions) return -1
-    if (b.isSingleActions) return 1
-    return a.title.localeCompare(b.title)
+    if (a.isSingleActions && !b.isSingleActions) return -1
+    if (b.isSingleActions && !a.isSingleActions) return 1
+    if (a.isNested !== b.isNested) return a.isNested ? 1 : -1
+    if (a.isNested && b.isNested) {
+      const folderCmp = a.subfolder.localeCompare(b.subfolder)
+      if (folderCmp !== 0) return folderCmp
+      return a.baseTitle.localeCompare(b.baseTitle)
+    }
+    return a.baseTitle.localeCompare(b.baseTitle)
   })
 
   console.log('handleGetNoteList: found ' + notes.length + ' notes for ' + roleName)
@@ -2418,7 +2467,7 @@ async function handleGetNoteList(paramsStr) {
 }
 
 async function handleAddTask(paramsStr) {
-  const { noteFilename, taskText, location } = JSON.parse(paramsStr)
+  const { noteFilename, taskText, section, position } = JSON.parse(paramsStr)
   const note = (DataStore.projectNotes || []).find(n => n.filename === noteFilename)
   if (!note) {
     console.log('handleAddTask: note not found: ' + noteFilename)
@@ -2428,21 +2477,37 @@ async function handleAddTask(paramsStr) {
 
   const taskLine = '* ' + taskText
 
-  if (location === 'top') {
+  if (section === 'top') {
     note.prependParagraph(taskLine, 'text')
-  } else if (location === 'bottom') {
+  } else if (section === 'bottom') {
     note.appendParagraph(taskLine, 'text')
   } else {
-    // location is a lineIndex — insert after that heading
-    const headingPara = note.paragraphs.find(p => p.lineIndex === Number(location))
-    if (headingPara) {
-      note.insertParagraphAfterParagraph(taskLine, headingPara, 'text')
-    } else {
+    // section is a lineIndex pointing to a heading paragraph
+    const headingPara = note.paragraphs.find(p => p.lineIndex === Number(section))
+    if (!headingPara) {
+      console.log('handleAddTask: heading not found at lineIndex ' + section + ', appending to bottom')
       note.appendParagraph(taskLine, 'text')
+    } else if (position === 'bottom-of-section') {
+      const headingLevel = headingPara.headingLevel || 1
+      const paras = note.paragraphs
+      const headingIdx = paras.findIndex(p => p.lineIndex === headingPara.lineIndex)
+      let insertAfterPara = headingPara
+      for (let i = headingIdx + 1; i < paras.length; i++) {
+        const p = paras[i]
+        if (p.type === 'title' ||
+           (p.type === 'heading' && (p.headingLevel || 1) <= headingLevel)) {
+          break
+        }
+        insertAfterPara = p
+      }
+      note.insertParagraphAfterParagraph(taskLine, insertAfterPara, 'text')
+    } else {
+      // default: top-of-section — insert immediately after the heading line
+      note.insertParagraphAfterParagraph(taskLine, headingPara, 'text')
     }
   }
 
-  console.log('handleAddTask: added task to ' + noteFilename + ' at location=' + location)
+  console.log('handleAddTask: added task to ' + noteFilename + ' section=' + section + ' position=' + position)
   await pushToPanel('addTaskResult', {
     success: true,
     newTask: {

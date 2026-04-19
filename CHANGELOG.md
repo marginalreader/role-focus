@@ -6,6 +6,19 @@
 
 ---
 
+## v0.7.0
+*Released April 19, 2026*
+
+### Fixes & Improvements
+
+**Add Task: Include Nested Project Notes**
+The Add Task modal's destination dropdown now lists every note inside the current role's folder at any depth, not just direct children. Previously, notes inside subfolders like `Privacy/` under a role were silently excluded. Nested notes are displayed with their subfolder as context — for example `Privacy / 01 Email & Identity Separation` — while direct-child notes continue to show the plain title. Sort order: the Single Actions note first, then direct children alphabetically, then nested notes grouped by subfolder.
+
+**Add Task: Two-Step Location Picker**
+The single Location dropdown has been split into a clearer two-step picker. The first dropdown, `Section`, lets you pick `Top of note`, `Bottom of note`, or any heading in the destination note. When a heading is selected, a second dropdown, `Position`, appears with `Top of section` and `Bottom of section` choices. `Bottom of section` inserts the task just before the next heading of equal or higher level (or at the end of the note if there is none), so new tasks land where you expect inside long notes. When `Top of note` or `Bottom of note` is chosen, the Position picker is hidden.
+
+---
+
 ## v0.6.0
 *Released April 19, 2026*
 

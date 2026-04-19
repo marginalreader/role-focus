@@ -17,6 +17,9 @@ The Role Focus tab gains a right-side project panel listing all notes (projects)
 **Mobile Fallback**
 On narrow viewports (under 600px) the side panel collapses into a compact `Project` dropdown in the filter bar, so the task list retains its full width. Tapping a project in the dropdown selects it exclusively; multi-select is desktop-only. The layout re-evaluates automatically on window resize.
 
+**Resizable Project Panel**
+The project panel now opens wider by default (260px) and includes a thin vertical drag handle between the task list and the panel. Drag left or right to resize the panel between 140px and 400px; the cursor switches to `col-resize` on hover and the handle subtly darkens while dragging. The width is persisted across sessions via plugin preferences and restored the next time the panel is opened.
+
 ---
 
 ## v0.5.0

@@ -4,6 +4,7 @@
 
 const PANEL_WINDOW_ID = 'role-focus'
 const PREF_LAST_ROLE = 'roleFocus_lastSelectedRole'
+const PREF_PROJECT_PANEL_WIDTH = 'roleFocus_projectPanelWidth'
 
 function getLastSelectedRole() {
   try { return DataStore.preference(PREF_LAST_ROLE) || null } catch (e) { return null }
@@ -11,6 +12,17 @@ function getLastSelectedRole() {
 
 function setLastSelectedRole(roleName) {
   try { DataStore.setPreference(PREF_LAST_ROLE, roleName) } catch (e) { /* ignore */ }
+}
+
+function getProjectPanelWidth() {
+  try {
+    const v = Number(DataStore.preference(PREF_PROJECT_PANEL_WIDTH))
+    return (v >= 140 && v <= 400) ? v : null
+  } catch (e) { return null }
+}
+
+function setProjectPanelWidth(width) {
+  try { DataStore.setPreference(PREF_PROJECT_PANEL_WIDTH, Number(width)) } catch (e) { /* ignore */ }
 }
 
 // --------------- ROLES FROM FOLDERS ---------------
@@ -272,6 +284,7 @@ async function buildAndShowPanel(opts = {}) {
     currentRole,
     roleTasks,
     roleProjects,
+    projectPanelWidth: getProjectPanelWidth(),
     inboxTasks: [],   // deferred — loaded on first Missing Roles tab click
     inboxLoaded: false,
     lookback,
@@ -922,13 +935,31 @@ async function buildAndShowPanel(opts = {}) {
     }
 
     .project-panel {
-      width: 200px;
-      min-width: 160px;
-      max-width: 240px;
+      width: 260px;
+      min-width: 140px;
+      max-width: 400px;
       border-left: 1px solid var(--border);
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
       flex-shrink: 0;
+    }
+
+    .project-resize-handle {
+      width: 5px;
+      flex-shrink: 0;
+      cursor: col-resize;
+      background: transparent;
+      border-left: 1px solid transparent;
+      border-right: 1px solid transparent;
+      transition: background 0.12s, border-color 0.12s;
+      user-select: none;
+    }
+
+    .project-resize-handle:hover,
+    .project-resize-handle.dragging {
+      background: var(--bg-hover);
+      border-left-color: var(--border);
+      border-right-color: var(--border);
     }
 
     .project-row {
@@ -1119,7 +1150,11 @@ async function buildAndShowPanel(opts = {}) {
       projectList: [],     // [{ filename, title, taskCount }] for current role
       selectedProjects: new Set(), // filenames of selected projects (empty = All)
       isMobileView: false, // updated on init + resize
+      projectPanelWidth: 260, // px, persisted via plugin preference
     }
+
+    const PROJECT_PANEL_MIN_WIDTH = 140
+    const PROJECT_PANEL_MAX_WIDTH = 400
 
     // ==========================================================
     // PLUGIN COMMUNICATION
@@ -1211,6 +1246,10 @@ async function buildAndShowPanel(opts = {}) {
       state.projectList          = data.roleProjects       || []
       state.selectedProjects     = new Set()
       state.isMobileView         = isMobile()
+      const savedWidth           = Number(data.projectPanelWidth)
+      if (savedWidth >= PROJECT_PANEL_MIN_WIDTH && savedWidth <= PROJECT_PANEL_MAX_WIDTH) {
+        state.projectPanelWidth = savedWidth
+      }
       window.addEventListener('resize', handleResize)
       render()
     }
@@ -1311,7 +1350,7 @@ async function buildAndShowPanel(opts = {}) {
           <div class="task-list-column" id="task-list">
             \${taskListHtml}
           </div>
-          \${showProjectPanel ? buildProjectPanel() : ''}
+          \${showProjectPanel ? \`<div class="project-resize-handle" id="project-resize-handle" title="Drag to resize"></div>\` + buildProjectPanel() : ''}
         </div>
       \`
     }
@@ -1332,7 +1371,8 @@ async function buildAndShowPanel(opts = {}) {
           <span class="project-count">&times;\${p.taskCount}</span>
         </div>\`)
       })
-      return \`<div class="project-panel" id="project-panel">\${rows.join('')}</div>\`
+      const w = state.projectPanelWidth
+      return \`<div class="project-panel" id="project-panel" style="width:\${w}px;min-width:\${w}px;max-width:\${w}px">\${rows.join('')}</div>\`
     }
 
     function buildProjectSelect() {
@@ -1677,7 +1717,49 @@ async function buildAndShowPanel(opts = {}) {
         })
       }
 
+      // Project panel resize handle (desktop)
+      const resizeHandle = document.getElementById('project-resize-handle')
+      if (resizeHandle) {
+        resizeHandle.addEventListener('mousedown', startProjectPanelResize)
+      }
+
       attachTaskListeners()
+    }
+
+    function startProjectPanelResize(e) {
+      e.preventDefault()
+      const handle = document.getElementById('project-resize-handle')
+      const panel = document.getElementById('project-panel')
+      if (!panel) return
+      handle && handle.classList.add('dragging')
+      const prevCursor = document.body.style.cursor
+      const prevUserSelect = document.body.style.userSelect
+      document.body.style.cursor = 'col-resize'
+      document.body.style.userSelect = 'none'
+
+      const onMove = ev => {
+        // Panel is anchored to the right edge of the viewport.
+        const newWidth = Math.min(
+          PROJECT_PANEL_MAX_WIDTH,
+          Math.max(PROJECT_PANEL_MIN_WIDTH, window.innerWidth - ev.clientX)
+        )
+        state.projectPanelWidth = newWidth
+        panel.style.width    = newWidth + 'px'
+        panel.style.minWidth = newWidth + 'px'
+        panel.style.maxWidth = newWidth + 'px'
+      }
+
+      const onUp = () => {
+        document.removeEventListener('mousemove', onMove)
+        document.removeEventListener('mouseup', onUp)
+        document.body.style.cursor = prevCursor
+        document.body.style.userSelect = prevUserSelect
+        handle && handle.classList.remove('dragging')
+        sendToPlugin('handleSaveProjectPanelWidth', { width: state.projectPanelWidth })
+      }
+
+      document.addEventListener('mousemove', onMove)
+      document.addEventListener('mouseup', onUp)
     }
 
     function handleProjectClick(filename, isCmdClick) {
@@ -2399,6 +2481,14 @@ async function handleRefreshRole(paramsStr) {
   await pushToPanel('roleData', { roleName, tasks, projects })
 }
 
+async function handleSaveProjectPanelWidth(paramsStr) {
+  const { width } = JSON.parse(paramsStr)
+  const w = Number(width)
+  if (!(w >= 140 && w <= 400)) return
+  setProjectPanelWidth(w)
+  console.log('handleSaveProjectPanelWidth: saved width=' + w)
+}
+
 async function handleRefreshInbox(paramsStr) {
   const { lookback } = JSON.parse(paramsStr)
   const lb = Number(lookback)
@@ -2435,6 +2525,7 @@ async function roleHTMLMessage(messageStr) {
     handleFlagTask,
     handleGetNoteList,
     handleAddTask,
+    handleSaveProjectPanelWidth,
   }
   if (handlers[functionName]) {
     return await handlers[functionName](JSON.stringify(params))

@@ -6,6 +6,19 @@
 
 ---
 
+## v0.6.0
+*Released April 19, 2026*
+
+### New Features
+
+**Project Panel with Multi-Select**
+The Role Focus tab gains a right-side project panel listing all notes (projects) inside the current role's folder, each with a live task-count badge. Click a project to filter the task list down to that project only; click again to deselect and return to `All`. Hold ⌘ (or Ctrl on keyboards without ⌘) while clicking to add or remove projects from a multi-selection — tasks from any selected project are shown. The `All` row at the top shows the total task count for the role and is highlighted when no specific project is selected. Single Actions notes sort to the top of the list, followed by the remaining projects in alphabetical order. Switching roles resets the selection back to `All` and loads the new role's project list.
+
+**Mobile Fallback**
+On narrow viewports (under 600px) the side panel collapses into a compact `Project` dropdown in the filter bar, so the task list retains its full width. Tapping a project in the dropdown selects it exclusively; multi-select is desktop-only. The layout re-evaluates automatically on window resize.
+
+---
+
 ## v0.5.0
 *Released March 28, 2026*
 

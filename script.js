@@ -181,6 +181,32 @@ function getUnassignedTasks(lookback = 30, noteCache) {
   return result
 }
 
+// --------------- PROJECT LIST ---------------
+
+function getProjectsForRole(folderName, noteCache, tasks) {
+  const roleFolderPrefix = `${getRolesParentFolder()}/${folderName}/`
+  const projectNotes = noteCache ? noteCache.projectNotes : (DataStore.projectNotes || [])
+  const roleNotes = projectNotes.filter(n => n.filename.startsWith(roleFolderPrefix))
+
+  const projects = roleNotes.map(n => {
+    const title = n.title || n.filename
+    return {
+      filename: n.filename,
+      title,
+      taskCount: tasks.filter(t => t.note && t.note.filename === n.filename).length,
+      isSingleActions: title.toLowerCase().includes('single actions'),
+    }
+  })
+
+  projects.sort((a, b) => {
+    if (a.isSingleActions && !b.isSingleActions) return -1
+    if (b.isSingleActions && !a.isSingleActions) return 1
+    return a.title.localeCompare(b.title)
+  })
+
+  return projects.map(p => ({ filename: p.filename, title: p.title, taskCount: p.taskCount }))
+}
+
 // --------------- BUILD & SHOW PANEL ---------------
 
 async function buildAndShowPanel(opts = {}) {
@@ -227,7 +253,8 @@ async function buildAndShowPanel(opts = {}) {
   // Load ONLY the active role's tasks on startup.
   // Inbox tasks are deferred — fetched when user first clicks Missing Roles tab.
   const roleTasks = currentRole ? getTasksForRole(currentRole, noteCache) : []
-  console.log('Step 4: role tasks fetched, count=' + roleTasks.length)
+  const roleProjects = currentRole ? getProjectsForRole(currentRole, noteCache, roleTasks) : []
+  console.log('Step 4: role tasks fetched, count=' + roleTasks.length + ' projects=' + roleProjects.length)
 
   // Scan ALL roles for counts, keyed by displayName for pill lookup
   const roleCounts = {}
@@ -244,6 +271,7 @@ async function buildAndShowPanel(opts = {}) {
     initialTab,
     currentRole,
     roleTasks,
+    roleProjects,
     inboxTasks: [],   // deferred — loaded on first Missing Roles tab click
     inboxLoaded: false,
     lookback,
@@ -877,6 +905,90 @@ async function buildAndShowPanel(opts = {}) {
     }
 
     /* --------------------------------------------------------
+       TAB BODY (two-column layout on Role Focus tab)
+    -------------------------------------------------------- */
+    .tab-body {
+      display: flex;
+      flex-direction: row;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    .task-list-column {
+      flex: 1;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      min-width: 0;
+    }
+
+    .project-panel {
+      width: 200px;
+      min-width: 160px;
+      max-width: 240px;
+      border-left: 1px solid var(--border);
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      flex-shrink: 0;
+    }
+
+    .project-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      cursor: pointer;
+      font-size: 13px;
+      min-height: 36px;
+      border-bottom: 1px solid var(--border);
+      user-select: none;
+    }
+
+    .project-row:hover {
+      background: var(--bg-hover);
+    }
+
+    .project-row.active {
+      background: var(--tag-bg);
+      color: var(--accent);
+      font-weight: 500;
+    }
+
+    .project-name {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      margin-right: 8px;
+    }
+
+    .project-count {
+      font-size: 11px;
+      color: var(--text-secondary);
+      flex-shrink: 0;
+    }
+
+    .project-row.active .project-count {
+      color: var(--accent);
+    }
+
+    .project-select {
+      flex-shrink: 0;
+      padding: 6px 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg-secondary);
+      color: var(--text);
+      font-size: 12px;
+      font-family: inherit;
+      outline: none;
+      cursor: pointer;
+      min-height: 34px;
+      max-width: 140px;
+    }
+
+    .project-select:focus { border-color: var(--accent); }
+
+    /* --------------------------------------------------------
        ADD TASK MODAL
     -------------------------------------------------------- */
     .modal-overlay {
@@ -1004,6 +1116,9 @@ async function buildAndShowPanel(opts = {}) {
       hideFutureDays: 7,
       filtersOpen: false,
       modalNotes: null,    // notes list for add-task modal (null = not loaded)
+      projectList: [],     // [{ filename, title, taskCount }] for current role
+      selectedProjects: new Set(), // filenames of selected projects (empty = All)
+      isMobileView: false, // updated on init + resize
     }
 
     // ==========================================================
@@ -1028,6 +1143,8 @@ async function buildAndShowPanel(opts = {}) {
       if (data.type === 'roleData') {
         state.currentRole = data.roleName
         state.roleTasks   = data.tasks || []
+        state.projectList = data.projects || []
+        state.selectedProjects = new Set()
         // Update count badge — roleCounts is keyed by displayName
         const refreshedRole = state.roles.find(r => r.folderName === data.roleName)
         if (refreshedRole) state.roleCounts[refreshedRole.displayName] = (data.tasks || []).length
@@ -1053,6 +1170,9 @@ async function buildAndShowPanel(opts = {}) {
           state.roleTasks.unshift(data.newTask)
           const refreshedRole = state.roles.find(r => r.folderName === state.currentRole)
           if (refreshedRole) state.roleCounts[refreshedRole.displayName] = state.roleTasks.length
+          const noteFilename = data.newTask.note && data.newTask.note.filename
+          const proj = state.projectList.find(p => p.filename === noteFilename)
+          if (proj) proj.taskCount += 1
         }
         closeAddTaskModal()
         render()
@@ -1088,7 +1208,31 @@ async function buildAndShowPanel(opts = {}) {
       state.hideTagsActive       = false
       state.hideFutureActive     = false
       state.hideFutureDays       = data.hideFutureDays     || 7
+      state.projectList          = data.roleProjects       || []
+      state.selectedProjects     = new Set()
+      state.isMobileView         = isMobile()
+      window.addEventListener('resize', handleResize)
       render()
+    }
+
+    function isMobile() {
+      return window.innerWidth < 600
+    }
+
+    let resizeTimer = null
+    function handleResize() {
+      clearTimeout(resizeTimer)
+      resizeTimer = setTimeout(() => {
+        const nowMobile = isMobile()
+        if (nowMobile !== state.isMobileView) {
+          state.isMobileView = nowMobile
+          // Mobile dropdown can't express multi-select — collapse to All.
+          if (nowMobile && state.selectedProjects.size > 1) {
+            state.selectedProjects.clear()
+          }
+          render()
+        }
+      }, 120)
     }
 
     // ==========================================================
@@ -1138,6 +1282,17 @@ async function buildAndShowPanel(opts = {}) {
       const filtered = filteredAndSortedTasks(state.roleTasks)
 
       const anyFilterActive = state.hideTagsActive || state.hideFutureActive
+      const showProjectPanel = !state.isMobileView && state.projectList.length > 0
+      const showProjectSelect = state.isMobileView && state.projectList.length > 0
+
+      const taskListHtml = filtered.length
+        ? filtered.map((t, i) => buildTaskRow(t, i, 'role')).join('')
+        : buildEmptyState(
+            state.currentRole ? 'No open tasks' : 'No role selected',
+            state.currentRole
+              ? \`No open tasks found for \${currentDisplayName}.\`
+              : 'Select a role above to see its tasks.'
+          )
 
       return \`
         <div class="role-pills">
@@ -1146,22 +1301,50 @@ async function buildAndShowPanel(opts = {}) {
         </div>
         <div class="filter-bar">
           <input class="filter-input" id="filter-input" type="text" placeholder="Filter tasks…" value="\${esc(state.filterText)}">
+          \${showProjectSelect ? buildProjectSelect() : ''}
           <button class="sort-btn\${state.sortMode !== 'none' ? ' active' : ''}" id="sort-btn">\${sortLabel}</button>
           <button class="action-btn" id="add-task-btn">+ Task</button>
           <button class="sort-btn\${anyFilterActive ? ' active' : ''}" id="filters-btn">Filters &#9660;</button>
         </div>
         \${state.filtersOpen ? buildFiltersDropdown() : ''}
-        <div class="task-list" id="task-list">
-          \${filtered.length
-            ? filtered.map((t, i) => buildTaskRow(t, i, 'role')).join('')
-            : buildEmptyState(
-                state.currentRole ? 'No open tasks' : 'No role selected',
-                state.currentRole
-                  ? \`No open tasks found for \${currentDisplayName}.\`
-                  : 'Select a role above to see its tasks.'
-              )}
+        <div class="tab-body">
+          <div class="task-list-column" id="task-list">
+            \${taskListHtml}
+          </div>
+          \${showProjectPanel ? buildProjectPanel() : ''}
         </div>
       \`
+    }
+
+    function buildProjectPanel() {
+      const totalCount = state.roleTasks.length
+      const allActive = state.selectedProjects.size === 0
+      const rows = [
+        \`<div class="project-row \${allActive ? 'active' : ''}" data-project="">
+          <span class="project-name">All</span>
+          <span class="project-count">&times;\${totalCount}</span>
+        </div>\`
+      ]
+      state.projectList.forEach(p => {
+        const isActive = state.selectedProjects.has(p.filename)
+        rows.push(\`<div class="project-row \${isActive ? 'active' : ''}" data-project="\${esc(p.filename)}">
+          <span class="project-name" title="\${esc(p.title)}">\${esc(p.title)}</span>
+          <span class="project-count">&times;\${p.taskCount}</span>
+        </div>\`)
+      })
+      return \`<div class="project-panel" id="project-panel">\${rows.join('')}</div>\`
+    }
+
+    function buildProjectSelect() {
+      const selected = state.selectedProjects.size === 1
+        ? [...state.selectedProjects][0]
+        : ''
+      const options = [\`<option value="">All projects (\${state.roleTasks.length})</option>\`]
+      state.projectList.forEach(p => {
+        const sel = p.filename === selected ? ' selected' : ''
+        options.push(\`<option value="\${esc(p.filename)}"\${sel}>\${esc(p.title)} (\${p.taskCount})</option>\`)
+      })
+      return \`<select class="project-select" id="project-select">\${options.join('')}</select>\`
     }
 
     // ---------- Missing Roles tab ----------
@@ -1303,6 +1486,10 @@ async function buildAndShowPanel(opts = {}) {
       if (state.filterText) {
         const q = state.filterText.toLowerCase()
         result = result.filter(t => t.taskContent && t.taskContent.toLowerCase().includes(q))
+      }
+      // 1b. Project filter (Role Focus tab only)
+      if (state.activeTab === 'role-focus' && state.selectedProjects.size > 0) {
+        result = result.filter(t => t.note && state.selectedProjects.has(t.note.filename))
       }
       // 2. Hide tags filter
       if (state.hideTagsActive && state.hideTags.length > 0) {
@@ -1473,7 +1660,47 @@ async function buildAndShowPanel(opts = {}) {
         })
       }
 
+      // Project panel rows (desktop)
+      document.querySelectorAll('.project-row').forEach(row => {
+        row.addEventListener('click', e => {
+          const filename = row.dataset.project || ''
+          const isCmdClick = e.metaKey || e.ctrlKey
+          handleProjectClick(filename, isCmdClick)
+        })
+      })
+
+      // Project dropdown (mobile)
+      const projectSelect = document.getElementById('project-select')
+      if (projectSelect) {
+        projectSelect.addEventListener('change', () => {
+          handleProjectClick(projectSelect.value || '', false)
+        })
+      }
+
       attachTaskListeners()
+    }
+
+    function handleProjectClick(filename, isCmdClick) {
+      if (!filename) {
+        state.selectedProjects.clear()
+        render()
+        return
+      }
+      if (isCmdClick) {
+        if (state.selectedProjects.has(filename)) {
+          state.selectedProjects.delete(filename)
+        } else {
+          state.selectedProjects.add(filename)
+        }
+      } else {
+        if (state.selectedProjects.size === 1 && state.selectedProjects.has(filename)) {
+          state.selectedProjects.clear()
+        } else {
+          state.selectedProjects.clear()
+          state.selectedProjects.add(filename)
+        }
+      }
+      render()
     }
 
     // Re-render only the task list portion (keeps filter input focused)
@@ -2167,8 +2394,9 @@ async function handleRefreshRole(paramsStr) {
     calendarNotes: DataStore.calendarNotes || [],
   }
   const tasks = getTasksForRole(roleName, noteCache)
-  console.log('handleRefreshRole: fetched ' + tasks.length + ' tasks')
-  await pushToPanel('roleData', { roleName, tasks })
+  const projects = getProjectsForRole(roleName, noteCache, tasks)
+  console.log('handleRefreshRole: fetched ' + tasks.length + ' tasks, ' + projects.length + ' projects')
+  await pushToPanel('roleData', { roleName, tasks, projects })
 }
 
 async function handleRefreshInbox(paramsStr) {

@@ -1,7 +1,7 @@
 # Role Focus Plugin — Release Notes
 
-**Plugin ID:** user.role-focus
-**Author:** Ryan Malone
+**Plugin ID:** user.role-focus  
+**Author:** Ryan Malone  
 **Minimum NotePlan Version:** 3.3.2
 
 ---
@@ -9,13 +9,16 @@
 ## v0.7.0
 *Released April 19, 2026*
 
-### Fixes & Improvements
+### Improvements
 
-**Add Task: Include Nested Project Notes**
-The Add Task modal's destination dropdown now lists every note inside the current role's folder at any depth, not just direct children. Previously, notes inside subfolders like `Privacy/` under a role were silently excluded. Nested notes are displayed with their subfolder as context — for example `Privacy / 01 Email & Identity Separation` — while direct-child notes continue to show the plain title. Sort order: the Single Actions note first, then direct children alphabetically, then nested notes grouped by subfolder.
+**Add Task — All Projects Now Visible**
+The Add Task modal now shows all notes within a role's folder, including notes nested inside subfolders. Previously only direct children were listed. Notes from subfolders are displayed with their parent folder for context (e.g. `Privacy / 01 Email & Identity Separation`).
 
-**Add Task: Two-Step Location Picker**
-The single Location dropdown has been split into a clearer two-step picker. The first dropdown, `Section`, lets you pick `Top of note`, `Bottom of note`, or any heading in the destination note. When a heading is selected, a second dropdown, `Position`, appears with `Top of section` and `Bottom of section` choices. `Bottom of section` inserts the task just before the next heading of equal or higher level (or at the end of the note if there is none), so new tasks land where you expect inside long notes. When `Top of note` or `Bottom of note` is chosen, the Position picker is hidden.
+**Add Task — Two-Step Location Picker**
+The location picker in the Add Task modal is now a two-step flow. Step 1 lets you choose `Top of note`, `Bottom of note`, or any heading section in the destination note. If you choose a heading, Step 2 appears asking whether to insert at the `Top of section` or `Bottom of section`. Step 2 is hidden when Top/Bottom of note is selected.
+
+**Add Task — Smart Project Pre-Selection**
+When exactly one project is selected in the project panel, opening the Add Task modal automatically pre-selects that project as the destination. If `All` or multiple projects are selected, the modal defaults to the Single Actions note as before.
 
 ---
 
@@ -24,14 +27,12 @@ The single Location dropdown has been split into a clearer two-step picker. The 
 
 ### New Features
 
-**Project Panel with Multi-Select**
-The Role Focus tab gains a right-side project panel listing all notes (projects) inside the current role's folder, each with a live task-count badge. Click a project to filter the task list down to that project only; click again to deselect and return to `All`. Hold ⌘ (or Ctrl on keyboards without ⌘) while clicking to add or remove projects from a multi-selection — tasks from any selected project are shown. The `All` row at the top shows the total task count for the role and is highlighted when no specific project is selected. Single Actions notes sort to the top of the list, followed by the remaining projects in alphabetical order. Switching roles resets the selection back to `All` and loads the new role's project list.
+**Project Panel**
+A resizable project panel on the right side of the Role Focus tab shows all notes within the current role's folder. Click a project to filter the task list to that project only. Click again to return to all tasks. Hold ⌘ and click to select multiple projects simultaneously. An `All` row at the top shows the total task count and resets the filter. Each project row shows a live task count badge.
 
-**Mobile Fallback**
-On narrow viewports (under 600px) the side panel collapses into a compact `Project` dropdown in the filter bar, so the task list retains its full width. Tapping a project in the dropdown selects it exclusively; multi-select is desktop-only. The layout re-evaluates automatically on window resize.
+On narrow/mobile screens the panel collapses to a `Project ▼` dropdown in the filter bar.
 
-**Resizable Project Panel**
-The project panel now opens wider by default (260px) and includes a thin vertical drag handle between the task list and the panel. Drag left or right to resize the panel between 140px and 400px; the cursor switches to `col-resize` on hover and the handle subtly darkens while dragging. The width is persisted across sessions via plugin preferences and restored the next time the panel is opened.
+The panel width is draggable — drag the divider between the task list and project panel to resize. Your preferred width is saved and restored automatically.
 
 ---
 

@@ -130,6 +130,7 @@ function getTasksForRole(folderName, noteCache) {
       ...t,
       note: noteRef,
       noteName: note.title || note.filename,
+      noteDate: null,
     })))
   }
 
@@ -143,13 +144,16 @@ function getTasksForRole(folderName, noteCache) {
     if (tasks.length === 0) continue
     const withSub = tasksWithSubContent(note.paragraphs, tasks)
     const noteRef = serializeNote(note)
-    const noteName = note.type === 'Calendar'
+    const isCalendar = note.type === 'Calendar'
+    const noteName = isCalendar
       ? (note.date ? note.date.toISOString().split('T')[0] : note.filename)
       : (note.title || note.filename)
+    const noteDate = isCalendar && note.date ? note.date.toISOString().split('T')[0] : null
     mentionTasks.push(...withSub.map(t => ({
       ...t,
       note: noteRef,
       noteName,
+      noteDate,
     })))
   }
 
@@ -183,11 +187,13 @@ function getUnassignedTasks(lookback = 30, noteCache) {
 
     const withSub = tasksWithSubContent(note.paragraphs, tasks)
     const dateStr = note.date ? note.date.toISOString().split('T')[0] : note.filename
+    const noteDate = note.date ? note.date.toISOString().split('T')[0] : null
     const noteRef = serializeNote(note)
     result.push(...withSub.map(t => ({
       ...t,
       note: noteRef,
       noteName: dateStr,
+      noteDate,
     })))
   }
   return result
@@ -1424,7 +1430,7 @@ async function buildAndShowPanel(opts = {}) {
       const { taskContent, rawContent, lineIndex, subContent = [], note, noteName } = taskData
       const hasSubContent = subContent.length > 0
       const expanded      = state.showSubContentByDefault
-      const overdue       = isOverdue(rawContent || taskContent || '')
+      const overdue       = isOverdue(taskData)
       const flagged       = isFlagged(rawContent || taskContent || '')
 
       // Encode noteRef as a data attribute (single-quoted JSON, apostrophes escaped)
@@ -1489,22 +1495,28 @@ async function buildAndShowPanel(opts = {}) {
 
     function extractScheduledDate(content) {
       if (!content) return null
-      // Diagnostic: hardcoded test to confirm regex works in this JS context
-      const test1 = 'test >2025-10-10 @husband'.match(/>(\\d{4}-\\d{2}-\\d{2})/)
-      console.log('hardcoded test match: ' + JSON.stringify(test1))
       const match = content.match(/>(\\d{4}-\\d{2}-\\d{2})/)
-      console.log('extractScheduledDate: match=' + JSON.stringify(match) + ' content="' + content.slice(0, 60) + '"')
       if (!match) return null
       const [y, m, d] = match[1].split('-').map(Number)
       return new Date(y, m - 1, d)
     }
 
-    function isOverdue(rawContent) {
-      const date = extractScheduledDate(rawContent)
+    // Priority: explicit >YYYY-MM-DD markup > note date (calendar notes) > no date
+    function resolveTaskDate(task) {
+      const explicit = extractScheduledDate(task.rawContent || task.taskContent || '')
+      if (explicit) return explicit
+      if (task.noteDate) {
+        const [y, m, d] = task.noteDate.split('-').map(Number)
+        return new Date(y, m - 1, d)
+      }
+      return null
+    }
+
+    function isOverdue(task) {
+      const date = resolveTaskDate(task)
       if (!date) return false
       const endOfToday = new Date()
       endOfToday.setHours(23, 59, 59, 999)
-      console.log('isOverdue: date=' + date.toISOString() + ' endOfToday=' + endOfToday.toISOString() + ' overdue=' + (date <= endOfToday))
       return date <= endOfToday
     }
 
@@ -1517,10 +1529,6 @@ async function buildAndShowPanel(opts = {}) {
     }
 
     function filteredAndSortedTasks(tasks) {
-      console.log('sort mode: ' + state.sortMode + ' tasks: ' + tasks.length)
-      if (state.sortMode !== 'none') {
-        tasks.forEach(t => console.log('  task date: ' + extractScheduledDate(t.rawContent || t.taskContent) + ' rawContent: "' + (t.rawContent || t.taskContent || '') + '"'))
-      }
       let result = tasks
       // 1. Text filter
       if (state.filterText) {
@@ -1546,7 +1554,7 @@ async function buildAndShowPanel(opts = {}) {
         cutoff.setDate(cutoff.getDate() + days)
         cutoff.setHours(23, 59, 59, 999)
         result = result.filter(task => {
-          const date = extractScheduledDate(task.rawContent || task.taskContent || '')
+          const date = resolveTaskDate(task)
           if (!date) return true
           return date <= cutoff
         })
@@ -1554,8 +1562,8 @@ async function buildAndShowPanel(opts = {}) {
       // 4. Sort
       if (state.sortMode !== 'none') {
         result = result.slice().sort((a, b) => {
-          const da = extractScheduledDate(a.rawContent || a.taskContent || '')
-          const db = extractScheduledDate(b.rawContent || b.taskContent || '')
+          const da = resolveTaskDate(a)
+          const db = resolveTaskDate(b)
           if (!da && !db) return 0
           if (!da) return 1
           if (!db) return -1
@@ -2201,7 +2209,16 @@ async function buildAndShowPanel(opts = {}) {
         \`<option value="\${esc(n.filename)}">\${esc(n.title)}</option>\`
       ).join('')
 
-      // Update section dropdown for the first note
+      // Pre-select: if exactly one project is selected in the panel, default to it.
+      // Otherwise fall back to the first option (Single Actions, per sort order).
+      if (state.selectedProjects && state.selectedProjects.size === 1) {
+        const preferred = [...state.selectedProjects][0]
+        if (state.modalNotes.some(n => n.filename === preferred)) {
+          noteSelect.value = preferred
+        }
+      }
+
+      // Update section dropdown for the selected note
       updateModalLocations()
 
       // Listen for note changes

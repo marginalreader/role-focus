@@ -6,6 +6,22 @@
 
 ---
 
+## v0.8.0
+*Released April 21, 2026*
+
+### Improvements
+
+**Implicit Date from Daily Notes**
+Tasks in daily/calendar notes now inherit the note's date as their implicit scheduled date, without requiring explicit `>YYYY-MM-DD` markup. This affects three areas:
+
+- **Hide Future filter** — daily note tasks are now correctly hidden when their note date falls beyond the configured threshold
+- **Overdue highlighting** — tasks in past daily notes without explicit date markup are now highlighted as overdue
+- **Date sorting** — daily note tasks are now sorted by their note date alongside explicitly dated tasks
+
+If a task in a daily note also has an explicit `>date` markup, the explicit date takes priority. Project note tasks with no date markup are unaffected — they continue to be treated as undated.
+
+---
+
 ## v0.7.0
 *Released April 19, 2026*
 

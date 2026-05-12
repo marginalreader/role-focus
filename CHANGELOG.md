@@ -6,6 +6,21 @@
 
 ---
 
+## v0.9.0
+*Released May 12, 2026*
+
+### New Features
+
+**Flagged Tab — Cross-Role Hit-List**
+A new third tab, `Flagged`, gathers every flagged task across all roles into a single next-actions list. Tasks scheduled for a future date are excluded; undated and past-due flagged tasks are included so anything actionable today shows up. Each row displays the role and project the task belongs to, and the flag button doubles as an unflag — clicking it removes the item from the list. The list refreshes the next time you open the tab whenever a flag is toggled elsewhere, so it stays accurate.
+
+### Improvements
+
+**Flags-on-Top Sort Toggle**
+A new ⚑ button sits next to the date-sort button in the Role Focus toolbar. When active, flagged tasks float to the top of the list. The setting persists across panel sessions. The active date sort still applies within the flagged and unflagged groups, so you can combine flag-first ordering with chronological sorting.
+
+---
+
 ## v0.8.0
 *Released April 21, 2026*
 

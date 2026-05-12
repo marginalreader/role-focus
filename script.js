@@ -5,6 +5,7 @@
 const PANEL_WINDOW_ID = 'role-focus'
 const PREF_LAST_ROLE = 'roleFocus_lastSelectedRole'
 const PREF_PROJECT_PANEL_WIDTH = 'roleFocus_projectPanelWidth'
+const PREF_FLAGS_ON_TOP = 'roleFocus_flagsOnTop'
 
 function getLastSelectedRole() {
   try { return DataStore.preference(PREF_LAST_ROLE) || null } catch (e) { return null }
@@ -23,6 +24,14 @@ function getProjectPanelWidth() {
 
 function setProjectPanelWidth(width) {
   try { DataStore.setPreference(PREF_PROJECT_PANEL_WIDTH, Number(width)) } catch (e) { /* ignore */ }
+}
+
+function getFlagsOnTop() {
+  try { return DataStore.preference(PREF_FLAGS_ON_TOP) === true } catch (e) { return false }
+}
+
+function setFlagsOnTop(value) {
+  try { DataStore.setPreference(PREF_FLAGS_ON_TOP, value === true) } catch (e) { /* ignore */ }
 }
 
 // --------------- ROLES FROM FOLDERS ---------------
@@ -302,6 +311,7 @@ async function buildAndShowPanel(opts = {}) {
     hideTags,
     hideFutureDays,
     roleCounts,
+    flagsOnTop: getFlagsOnTop(),
   }
   console.log('Step 6: initialData ready, building HTML')
 
@@ -1140,7 +1150,10 @@ async function buildAndShowPanel(opts = {}) {
       filterText: '',
       showSubContentByDefault: false,
       sortMode: 'none',    // 'none' | 'asc' | 'desc'
+      flagsOnTop: false,   // persisted via DataStore preference
       pillsCollapsed: false,
+      flaggedTasks: [],    // cross-role flagged hit-list
+      flaggedLoaded: false,
       overdueColor: '#FF3B30',
       clearRoles: true,
       clearTags: false,
@@ -1196,7 +1209,7 @@ async function buildAndShowPanel(opts = {}) {
         updateModalNoteList()
         return
       } else if (data.type === 'flagResult') {
-        const lists = [state.roleTasks, state.inboxTasks]
+        const lists = [state.roleTasks, state.inboxTasks, state.flaggedTasks]
         lists.forEach(list => {
           const task = list.find(t => t.lineIndex === data.lineIndex && t.note && t.note.filename === data.noteFilename)
           if (task) {
@@ -1204,6 +1217,20 @@ async function buildAndShowPanel(opts = {}) {
             task.taskContent = data.newContent
           }
         })
+        // If the task was just unflagged, drop it from the hit-list immediately
+        if (data.flagged === false) {
+          state.flaggedTasks = state.flaggedTasks.filter(t =>
+            !(t.lineIndex === data.lineIndex && t.note && t.note.filename === data.noteFilename))
+        } else if (data.flagged === true && state.activeTab !== 'flagged') {
+          // A task was just flagged from another tab — invalidate the cache so
+          // the hit-list refreshes the next time the Flagged tab is opened.
+          state.flaggedLoaded = false
+        }
+        render()
+        return
+      } else if (data.type === 'flaggedData') {
+        state.flaggedTasks  = data.tasks || []
+        state.flaggedLoaded = true
         render()
         return
       } else if (data.type === 'addTaskResult') {
@@ -1249,6 +1276,7 @@ async function buildAndShowPanel(opts = {}) {
       state.hideTagsActive       = false
       state.hideFutureActive     = false
       state.hideFutureDays       = data.hideFutureDays     || 7
+      state.flagsOnTop           = data.flagsOnTop          === true
       state.projectList          = data.roleProjects       || []
       state.selectedProjects     = new Set()
       state.isMobileView         = isMobile()
@@ -1290,13 +1318,18 @@ async function buildAndShowPanel(opts = {}) {
     }
 
     function buildAppHTML() {
+      let tabBody
+      if (state.activeTab === 'role-focus')   tabBody = buildRoleFocusTab()
+      else if (state.activeTab === 'flagged') tabBody = buildFlaggedTab()
+      else                                    tabBody = buildInboxTab()
       return \`
         <div class="tab-bar">
           <button class="tab-btn \${state.activeTab === 'role-focus'    ? 'active' : ''}" data-tab="role-focus">Role Focus</button>
+          <button class="tab-btn \${state.activeTab === 'flagged'       ? 'active' : ''}" data-tab="flagged">Flagged</button>
           <button class="tab-btn \${state.activeTab === 'inbox-triage'  ? 'active' : ''}" data-tab="inbox-triage">Missing Roles</button>
         </div>
         <div class="tab-content">
-          \${state.activeTab === 'role-focus' ? buildRoleFocusTab() : buildInboxTab()}
+          \${tabBody}
         </div>
       \`
     }
@@ -1347,6 +1380,7 @@ async function buildAndShowPanel(opts = {}) {
         <div class="filter-bar">
           <input class="filter-input" id="filter-input" type="text" placeholder="Filter tasks…" value="\${esc(state.filterText)}">
           \${showProjectSelect ? buildProjectSelect() : ''}
+          <button class="sort-btn\${state.flagsOnTop ? ' active' : ''}" id="flag-sort-btn" title="Flagged tasks first">&#9873;</button>
           <button class="sort-btn\${state.sortMode !== 'none' ? ' active' : ''}" id="sort-btn">\${sortLabel}</button>
           <button class="action-btn" id="add-task-btn">+ Task</button>
           <button class="sort-btn\${anyFilterActive ? ' active' : ''}" id="filters-btn">Filters &#9660;</button>
@@ -1424,10 +1458,38 @@ async function buildAndShowPanel(opts = {}) {
       \`
     }
 
+    // ---------- Flagged tab ----------
+
+    function buildFlaggedTab() {
+      const filtered = filterFlaggedTasks(state.flaggedTasks)
+      let taskListHtml
+      if (!state.flaggedLoaded) {
+        taskListHtml = \`<div class="empty-state"><div class="empty-state-title">Loading…</div><div class="empty-state-body">Scanning all roles for flagged tasks.</div></div>\`
+      } else if (filtered.length) {
+        taskListHtml = filtered.map((t, i) => buildTaskRow(t, i, 'flagged')).join('')
+      } else {
+        taskListHtml = buildEmptyState('No flagged tasks', 'Nothing flagged across your roles is due today or undated. Flag a task with the ⚑ button to add it here.')
+      }
+      return \`
+        <div class="filter-bar">
+          <input class="filter-input" id="filter-input" type="text" placeholder="Filter flagged tasks…" value="\${esc(state.filterText)}">
+        </div>
+        <div class="task-list" id="task-list">
+          \${taskListHtml}
+        </div>
+      \`
+    }
+
+    function filterFlaggedTasks(tasks) {
+      if (!state.filterText) return tasks
+      const q = state.filterText.toLowerCase()
+      return tasks.filter(t => t.taskContent && t.taskContent.toLowerCase().includes(q))
+    }
+
     // ---------- Task row ----------
 
     function buildTaskRow(taskData, index, mode) {
-      const { taskContent, rawContent, lineIndex, subContent = [], note, noteName } = taskData
+      const { taskContent, rawContent, lineIndex, subContent = [], note, noteName, roleDisplayName, projectLabel } = taskData
       const hasSubContent = subContent.length > 0
       const expanded      = state.showSubContentByDefault
       const overdue       = isOverdue(taskData)
@@ -1442,6 +1504,30 @@ async function buildAndShowPanel(opts = {}) {
 
       const flagStyle = flagged ? ' style="color: var(--flag-color)"' : ''
 
+      // Meta line: flagged tab shows "Role · Project"; other tabs show source note name
+      let metaText = noteName || ''
+      if (mode === 'flagged') {
+        const role = roleDisplayName || ''
+        const proj = projectLabel    || noteName || ''
+        metaText = role && proj ? role + ' · ' + proj : (role || proj)
+      }
+
+      // Action buttons differ per mode. Flagged tab is intentionally minimal:
+      // the flag button doubles as unflag.
+      let actionsHtml
+      if (mode === 'flagged') {
+        actionsHtml = \`<button class="action-btn" data-action="flag-task" title="Unflag"\${flagStyle}>&#9873;</button>\`
+      } else {
+        const roleBtn = mode === 'role'
+          ? \`<button class="action-btn" data-action="show-assign-role">+ role</button>\`
+          : \`<button class="action-btn" data-action="show-assign">Assign Role</button>\`
+        actionsHtml = \`
+              <button class="action-btn" data-action="show-tag">+ tag</button>
+              \${roleBtn}
+              <button class="action-btn" data-action="flag-task"\${flagStyle}>&#9873;</button>
+              <button class="action-btn" data-action="clear-task">clear</button>\`
+      }
+
       return \`
         <div class="\${rowClasses}" data-index="\${index}" data-line="\${lineIndex}" data-note='\${noteAttr}'>
           <div class="task-main">
@@ -1451,15 +1537,10 @@ async function buildAndShowPanel(opts = {}) {
               : \`<span class="expand-spacer"></span>\`}
             <div class="task-body">
               <div class="task-text" title="Click to open · Double-click to edit">\${esc(displayContent(taskContent))}</div>
-              <div class="task-meta">\${esc(noteName || '')}</div>
+              <div class="task-meta">\${esc(metaText)}</div>
             </div>
             <div class="task-actions">
-              <button class="action-btn" data-action="show-tag">+ tag</button>
-              \${mode === 'role'
-                ? \`<button class="action-btn" data-action="show-assign-role">+ role</button>\`
-                : \`<button class="action-btn" data-action="show-assign">Assign Role</button>\`}
-              <button class="action-btn" data-action="flag-task"\${flagStyle}>&#9873;</button>
-              <button class="action-btn" data-action="clear-task">clear</button>
+              \${actionsHtml}
             </div>
           </div>
           \${hasSubContent ? \`
@@ -1570,6 +1651,16 @@ async function buildAndShowPanel(opts = {}) {
           return state.sortMode === 'asc' ? da - db : db - da
         })
       }
+      // 5. Flags on top — stable partition preserves the date sort within each group
+      if (state.flagsOnTop) {
+        const flagged = []
+        const rest = []
+        for (const t of result) {
+          if (isFlagged(t.rawContent || t.taskContent || '')) flagged.push(t)
+          else rest.push(t)
+        }
+        result = flagged.concat(rest)
+      }
       return result
     }
 
@@ -1605,6 +1696,9 @@ async function buildAndShowPanel(opts = {}) {
           if (state.activeTab === 'inbox-triage' && !state.inboxLoaded) {
             render() // show loading state immediately
             sendToPlugin('handleRefreshInbox', { lookback: state.lookback })
+          } else if (state.activeTab === 'flagged' && !state.flaggedLoaded) {
+            render() // show loading state immediately
+            sendToPlugin('handleRefreshFlagged', {})
           } else {
             render()
           }
@@ -1641,6 +1735,16 @@ async function buildAndShowPanel(opts = {}) {
           const prev = state.sortMode
           state.sortMode = state.sortMode === 'none' ? 'asc' : state.sortMode === 'asc' ? 'desc' : 'none'
           console.log('sort toggled: ' + prev + ' → ' + state.sortMode)
+          render()
+        })
+      }
+
+      // Flag-sort toggle (persisted)
+      const flagSortBtn = document.getElementById('flag-sort-btn')
+      if (flagSortBtn) {
+        flagSortBtn.addEventListener('click', () => {
+          state.flagsOnTop = !state.flagsOnTop
+          sendToPlugin('handleSaveFlagsOnTop', { value: state.flagsOnTop })
           render()
         })
       }
@@ -1797,9 +1901,17 @@ async function buildAndShowPanel(opts = {}) {
     function rerenderTaskList() {
       const taskList = document.getElementById('task-list')
       if (!taskList) return
-      const mode   = state.activeTab === 'role-focus' ? 'role' : 'inbox'
-      const tasks  = state.activeTab === 'role-focus' ? state.roleTasks : state.inboxTasks
-      const filtered = filteredAndSortedTasks(tasks)
+      let mode, filtered
+      if (state.activeTab === 'flagged') {
+        mode = 'flagged'
+        filtered = filterFlaggedTasks(state.flaggedTasks)
+      } else if (state.activeTab === 'role-focus') {
+        mode = 'role'
+        filtered = filteredAndSortedTasks(state.roleTasks)
+      } else {
+        mode = 'inbox'
+        filtered = filteredAndSortedTasks(state.inboxTasks)
+      }
       taskList.innerHTML = filtered.length
         ? filtered.map((t, i) => buildTaskRow(t, i, mode)).join('')
         : buildEmptyState('No results', 'No tasks match your filter.')
@@ -1982,7 +2094,7 @@ async function buildAndShowPanel(opts = {}) {
     }
 
     function syncTaskContent(noteRef, lineIndex, newContent) {
-      const lists = [state.roleTasks, state.inboxTasks]
+      const lists = [state.roleTasks, state.inboxTasks, state.flaggedTasks]
       lists.forEach(list => {
         const task = list.find(t => t.lineIndex === lineIndex && t.note?.filename === noteRef?.filename)
         if (task) task.taskContent = newContent
@@ -2571,6 +2683,82 @@ async function handleSaveProjectPanelWidth(paramsStr) {
   console.log('handleSaveProjectPanelWidth: saved width=' + w)
 }
 
+async function handleSaveFlagsOnTop(paramsStr) {
+  const { value } = JSON.parse(paramsStr)
+  setFlagsOnTop(value === true)
+  console.log('handleSaveFlagsOnTop: saved value=' + (value === true))
+}
+
+// Build the cross-role flagged hit-list.
+// Scans every role, keeps only tasks starting with '! ', drops any that are
+// scheduled past end-of-today (undated tasks are kept). Dedupes by
+// filename+lineIndex (first role-match wins) and attaches role + project labels.
+async function handleRefreshFlagged() {
+  const rolesParentFolder = getRolesParentFolder()
+  const noteCache = {
+    projectNotes:  (DataStore.projectNotes  || []).filter(n => n.filename.startsWith(rolesParentFolder + '/')),
+    calendarNotes: DataStore.calendarNotes || [],
+  }
+  const roles = getRolesFromFolders()
+
+  const endOfToday = new Date()
+  endOfToday.setHours(23, 59, 59, 999)
+
+  const projectTitleByFilename = new Map()
+  noteCache.projectNotes.forEach(n => projectTitleByFilename.set(n.filename, n.title || n.filename))
+
+  const seen = new Set()
+  const tasks = []
+  for (const role of roles) {
+    const roleFolderPrefix = rolesParentFolder + '/' + role.folderName + '/'
+    const roleTasks = getTasksForRole(role.folderName, noteCache)
+    for (const t of roleTasks) {
+      const raw = t.rawContent || t.taskContent || ''
+      if (!raw.startsWith('! ')) continue
+      const key = (t.note && t.note.filename) + '::' + t.lineIndex
+      if (seen.has(key)) continue
+      // Drop tasks scheduled beyond today
+      const scheduled = extractScheduledDateStr(raw)
+      let scheduledMs = null
+      if (scheduled) {
+        const [y, m, d] = scheduled.split('-').map(Number)
+        scheduledMs = new Date(y, m - 1, d).getTime()
+      } else if (t.noteDate) {
+        const [y, m, d] = t.noteDate.split('-').map(Number)
+        scheduledMs = new Date(y, m - 1, d).getTime()
+      }
+      if (scheduledMs !== null && scheduledMs > endOfToday.getTime()) continue
+      seen.add(key)
+      // Project label: prefer the title of the source note; for calendar notes
+      // fall back to the date string; otherwise the filename.
+      let projectLabel = ''
+      if (t.note && t.note.type === 'Calendar') {
+        projectLabel = t.noteName || ''
+      } else if (t.note && t.note.filename) {
+        const fn = t.note.filename
+        if (fn.startsWith(roleFolderPrefix)) {
+          projectLabel = projectTitleByFilename.get(fn) || fn.slice(roleFolderPrefix.length)
+        } else {
+          projectLabel = projectTitleByFilename.get(fn) || t.noteName || fn
+        }
+      }
+      tasks.push(Object.assign({}, t, {
+        roleDisplayName: role.displayName,
+        roleFolderName:  role.folderName,
+        projectLabel,
+      }))
+    }
+  }
+  console.log('handleRefreshFlagged: collected ' + tasks.length + ' flagged tasks across ' + roles.length + ' roles')
+  await pushToPanel('flaggedData', { tasks })
+}
+
+function extractScheduledDateStr(content) {
+  if (!content) return null
+  const match = content.match(/>(\d{4}-\d{2}-\d{2})/)
+  return match ? match[1] : null
+}
+
 async function handleRefreshInbox(paramsStr) {
   const { lookback } = JSON.parse(paramsStr)
   const lb = Number(lookback)
@@ -2608,6 +2796,8 @@ async function roleHTMLMessage(messageStr) {
     handleGetNoteList,
     handleAddTask,
     handleSaveProjectPanelWidth,
+    handleSaveFlagsOnTop,
+    handleRefreshFlagged,
   }
   if (handlers[functionName]) {
     return await handlers[functionName](JSON.stringify(params))

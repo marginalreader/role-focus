@@ -77,7 +77,7 @@ This is the first stable, publicly-distributed release.
 | `clearTags` | `false` | Clear button strips `#tags`. |
 | `clearDates` | `false` | Clear button strips `>dates`. |
 | `overdueColor` | `#FF3B30` | Hex color for overdue highlighting. |
-| `hideTags` | `[waiting]` | Tags hidden by the Hide Tags filter (comma-separated, no `#`). |
+| `hideTags` | `["waiting"]` | Tags hidden by the Hide Tags filter (comma-separated, no `#`). |
 | `appendCompletionDate` | `true` | Append `@done(...)` on completion. |
 | `hideFutureDays` | `7` | Day threshold for the Hide Future filter. |
 

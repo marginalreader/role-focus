@@ -57,6 +57,8 @@ Role Focus is a [NotePlan](https://noteplan.co) plugin for productivity systems 
 
 ## Installation
 
+### macOS (manual)
+
 1. Quit NotePlan.
 2. Clone or download this repository.
 3. Place the folder, **named exactly `marginalreader.RoleFocus`**, into your NotePlan plugins directory:
@@ -64,6 +66,10 @@ Role Focus is a [NotePlan](https://noteplan.co) plugin for productivity systems 
    ~/Library/Containers/co.noteplan.NotePlan3/Data/Library/Application Support/co.noteplan.NotePlan3/Plugins/
    ```
 4. Reopen NotePlan. The plugin will be discovered automatically.
+
+### iOS / iPadOS
+
+NotePlan syncs installed plugins between devices via iCloud. Install on macOS first; the plugin will appear on your iOS / iPadOS devices on the next sync. Direct manual install on iOS is not supported.
 
 ---
 
@@ -114,7 +120,7 @@ Notes inside each role folder contribute their open tasks. Outside the role fold
 | `clearTags` | `false` | The Clear button removes `#tags` from the task. |
 | `clearDates` | `false` | The Clear button removes `>date` scheduling from the task. |
 | `overdueColor` | `#FF3B30` | Hex color used to highlight overdue tasks. Default is NotePlan red. |
-| `hideTags` | `[waiting]` | Tags to hide when the Hide Tags filter is active. Enter as comma-separated values without `#`. |
+| `hideTags` | `["waiting"]` | Tags to hide when the Hide Tags filter is active. Enter as comma-separated values without `#`. |
 | `appendCompletionDate` | `true` | Append a `@done(date time)` timestamp when marking a task complete, matching NotePlan's native behavior. |
 | `hideFutureDays` | `7` | Threshold (in days) for the Hide Future filter. Tasks scheduled further out are hidden when the filter is active. |
 
@@ -138,4 +144,4 @@ Notes inside each role folder contribute their open tasks. Outside the role fold
 
 ## License
 
-MIT (see repository).
+MIT — see [LICENSE](LICENSE).

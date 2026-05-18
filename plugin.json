@@ -3,7 +3,7 @@
   "macOS.minVersion": "10.15.7",
   "iOS.minVersion": "14",
   "plugin.id": "marginalreader.RoleFocus",
-  "plugin.name": "🎯 Role Focus",
+  "plugin.name": "Role Focus",
   "plugin.description": "Manage tasks by life role with an interactive panel",
   "plugin.author": "marginalreader",
   "plugin.version": "1.0.0",

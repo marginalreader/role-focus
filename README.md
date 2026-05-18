@@ -1,4 +1,4 @@
-# 🎯 Role Focus
+# Role Focus
 
 > Manage tasks by life role with an interactive panel docked inside NotePlan.
 

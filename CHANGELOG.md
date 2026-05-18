@@ -1,8 +1,36 @@
-# Role Focus Plugin — Release Notes
+# Role Focus Plugin — Changelog
 
-**Plugin ID:** wookjeezy.RoleFocus  
-**Author:** Ryan Malone  
+**Plugin ID:** marginalreader.RoleFocus  
+**Author:** marginalreader  
 **Minimum NotePlan Version:** 3.3.2
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
+
+---
+
+## [1.0.0] - 2026-05-18
+
+### First public release
+
+Role Focus 1.0 is the first stable, publicly-distributed release. It bundles every feature developed across the pre-release 0.x line under a single supported version.
+
+### Added (vs. unpublished 0.x)
+- Stable `plugin.id` (`marginalreader.RoleFocus`) and author identity (`marginalreader`).
+- `plugin.url` pointing to the public repository.
+- Single source of truth for `plugin.id` and `plugin.version` in `script.js`; the panel webview reads the id from an injected `window.PLUGIN_ID` instead of a hardcoded literal.
+- `onUpdateOrInstall` lifecycle shim with version tracking, giving future releases a place to run settings migrations without disrupting existing installs.
+
+### Changed
+- Plugin folder name now follows NotePlan convention and matches `plugin.id` (`marginalreader.RoleFocus`).
+- Documentation rewritten to industry standard: `README.md` is now a full feature overview with install, settings, and usage; `CHANGELOG.md` follows Keep a Changelog; v1.0.0 release notes replace the outdated v0.1 file.
+
+### Feature set (carried forward from 0.x)
+See the sections below for the full development history. As of 1.0.0, the plugin provides:
+- Role Focus tab: auto-detected roles, role pills with counts, two-source task unification (folder + `@mention`), live filter, date sort, flags-on-top sort, filters dropdown (hide tags / hide future), resizable project panel with multi-select, overdue highlighting, sub-content with clickable links.
+- Flagged tab: cross-role hit-list of `! `-prefixed tasks, future-scheduled tasks excluded, role/project labels per row, lazy-loaded with cache invalidation.
+- Missing Roles tab: unassigned-task inbox over calendar notes with 30 Days / All Time lookback and inline role assignment.
+- Per-task actions: mark complete (with optional `@done(...)` stamp), open at line, inline edit, add tag, assign role, flag toggle, clear `@`/`#`/`>` tokens (each configurable).
+- Add Task modal: nested-subfolder note discovery, Single Actions pinned first, two-step section/position picker, smart pre-selection from active project filter.
 
 ---
 

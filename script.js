@@ -2,10 +2,17 @@
 // Role Focus Plugin — script.js
 // ===========================================================
 
+// Keep PLUGIN_ID and PLUGIN_VERSION in sync with plugin.json.
+// PLUGIN_ID is also referenced by the panel webview's jsBridge — it is
+// injected into the panel HTML so there is no other place to update.
+const PLUGIN_ID = 'marginalreader.RoleFocus'
+const PLUGIN_VERSION = '1.0.0'
+
 const PANEL_WINDOW_ID = 'role-focus'
 const PREF_LAST_ROLE = 'roleFocus_lastSelectedRole'
 const PREF_PROJECT_PANEL_WIDTH = 'roleFocus_projectPanelWidth'
 const PREF_FLAGS_ON_TOP = 'roleFocus_flagsOnTop'
+const PREF_LAST_INSTALLED_VERSION = 'roleFocus_lastInstalledVersion'
 
 function getLastSelectedRole() {
   try { return DataStore.preference(PREF_LAST_ROLE) || null } catch (e) { return null }
@@ -1181,8 +1188,9 @@ async function buildAndShowPanel(opts = {}) {
     function sendToPlugin(functionName, params) {
       console.log('sendToPlugin: ' + functionName)
       const argsJson = JSON.stringify(JSON.stringify({functionName, params}))
+      const pluginId = JSON.stringify(window.PLUGIN_ID)
       const code = '(async function() { try {' +
-        'await DataStore.invokePluginCommandByName("roleHTMLMessage", "wookjeezy.RoleFocus", [' + argsJson + ']);' +
+        'await DataStore.invokePluginCommandByName("roleHTMLMessage", ' + pluginId + ', [' + argsJson + ']);' +
         '} catch(e) { console.log("IIFE error: " + e.message); } })()'
       window.webkit.messageHandlers.jsBridge.postMessage({
         code: code,
@@ -2406,6 +2414,7 @@ async function buildAndShowPanel(opts = {}) {
 `
 
   const dataScript = '<style>:root { --overdue-color: ' + overdueColor + '; }<\/style>' +
+    '<script>window.PLUGIN_ID = ' + JSON.stringify(PLUGIN_ID) + ';<\/script>' +
     '<script>window.INITIAL_DATA = ' + JSON.stringify(initialData) + ';<\/script>'
   console.log('Step 7: dataScript built, length=' + dataScript.length)
   const fullHtml = html.replace('</head>', dataScript + '</head>')
@@ -2822,7 +2831,16 @@ async function debugTaskStructure() {
 // --------------- LIFECYCLE HOOKS ---------------
 
 function onUpdateOrInstall() {
-  // Future: migrate settings if needed
+  try {
+    const prev = DataStore.preference(PREF_LAST_INSTALLED_VERSION) || null
+    if (prev !== PLUGIN_VERSION) {
+      console.log('Role Focus: ' + (prev ? 'upgraded from ' + prev : 'installed') + ' → ' + PLUGIN_VERSION)
+      // Future migrations: branch on `prev` here before updating the stored version.
+      DataStore.setPreference(PREF_LAST_INSTALLED_VERSION, PLUGIN_VERSION)
+    }
+  } catch (e) {
+    console.log('onUpdateOrInstall error: ' + e.message)
+  }
 }
 
 async function onSettingsUpdated() {

@@ -1,3 +1,5 @@
 .claude/
+_private/
+.DS_Store
 _MCP-console.log
 *.html

@@ -1,6 +1,6 @@
 # Role Focus Plugin — Release Notes
 
-**Plugin ID:** user.role-focus  
+**Plugin ID:** wookjeezy.RoleFocus  
 **Author:** Ryan Malone  
 **Minimum NotePlan Version:** 3.3.2
 

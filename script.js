@@ -1182,7 +1182,7 @@ async function buildAndShowPanel(opts = {}) {
       console.log('sendToPlugin: ' + functionName)
       const argsJson = JSON.stringify(JSON.stringify({functionName, params}))
       const code = '(async function() { try {' +
-        'await DataStore.invokePluginCommandByName("roleHTMLMessage", "user.role-focus", [' + argsJson + ']);' +
+        'await DataStore.invokePluginCommandByName("roleHTMLMessage", "wookjeezy.RoleFocus", [' + argsJson + ']);' +
         '} catch(e) { console.log("IIFE error: " + e.message); } })()'
       window.webkit.messageHandlers.jsBridge.postMessage({
         code: code,

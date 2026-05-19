@@ -146,8 +146,7 @@ Notes inside each role folder contribute their open tasks. Outside the role fold
 ## Roadmap & support
 
 - Issues and feature requests: https://github.com/marginalreader/role-focus/issues
-- Version history: see [CHANGELOG.md](CHANGELOG.md)
-- Release notes for the current version: [role-focus-v1.0.0-release-notes.md](role-focus-v1.0.0-release-notes.md)
+- Version history: see the [GitHub releases page](https://github.com/marginalreader/role-focus/releases)
 
 ---
 

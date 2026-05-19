@@ -9,6 +9,7 @@
   "plugin.version": "1.0.0",
   "plugin.script": "script.js",
   "plugin.url": "https://github.com/marginalreader/role-focus",
+  "plugin.lastUpdateInfo": "First public release of Role Focus.",
   "plugin.commands": [
     {
       "name": "role focus",
@@ -38,7 +39,8 @@
       "name": "roleHTMLMessage",
       "alias": [],
       "description": "Internal: routes messages from the HTMLView panel to plugin handlers",
-      "jsFunction": "roleHTMLMessage"
+      "jsFunction": "roleHTMLMessage",
+      "hidden": true
     },
     {
       "name": "rf debug",
@@ -61,14 +63,14 @@
       "key": "defaultLookbackDays",
       "title": "Default Inbox Lookback (days)",
       "description": "How many days back to scan for unassigned tasks by default. Set to 0 for All Time.",
-      "default": "30"
+      "default": 30
     },
     {
       "type": "bool",
       "key": "showSubContentByDefault",
       "title": "Expand Sub-Content by Default",
       "description": "If enabled, indented notes under tasks are shown expanded rather than collapsed.",
-      "default": "false"
+      "default": false
     },
     {
       "type": "string",
@@ -121,7 +123,7 @@
       "key": "hideFutureDays",
       "title": "Hide Future Tasks (days)",
       "description": "When the Hide Future filter is active, tasks scheduled more than this many days ahead are hidden. Default: 7",
-      "default": "7"
+      "default": 7
     }
   ]
 }

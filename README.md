@@ -9,6 +9,15 @@ Role Focus is a [NotePlan](https://noteplan.co) plugin for productivity systems 
 - **Minimum NotePlan version:** 3.3.2
 - **Repository:** https://github.com/marginalreader/role-focus
 
+Role focus enables you to focus on distinct parts of your life. You choose the folder in your sidebar to determine your roles, and you can focus on projects within the roles on the right. Dates and flags appear in line. Single click goes to the note where the task resides. Double click goes into inline edit mode.
+![Role Focus](screenshot-role-focus.png)
+
+Flagged view provides a list of all flagged tasks from the roles. Great if you need a quick hit list. 
+![Flagged View](screenshot-flagged.png)
+
+Missing roles lets you assign roles to the tasks that are outside of your folder structure, such as daily notes or other notes. Available roles are pulled from your folder structure.
+![Role Focus](screenshot-missing-roles.png)
+
 ---
 
 ## Features
